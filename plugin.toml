@@ -1,0 +1,67 @@
+id         = "philip/trello"
+name       = "Trello Tasks"
+version    = "1.0.0"
+plugin_api = 6
+author     = "philip"
+license    = "MIT"
+icon       = "checklist"
+description = "View your in-progress Trello cards from the 'In Arbeit' list"
+tags       = ["productivity", "trello", "tasks"]
+
+# Plugin-level settings (shared across all entries)
+[[setting]]
+key     = "api_key"
+type    = "string"
+label_key = "settings.api_key.label"
+description_key = "settings.api_key.description"
+default = ""
+
+[[setting]]
+key     = "api_token"
+type    = "string"
+label_key = "settings.api_token.label"
+description_key = "settings.api_token.description"
+default = ""
+
+[[setting]]
+key     = "board_names"
+type    = "string_list"
+label_key = "settings.board_names.label"
+description_key = "settings.board_names.description"
+default = []
+
+[[setting]]
+key     = "list_name"
+type    = "string"
+label_key = "settings.list_name.label"
+description_key = "settings.list_name.description"
+default = "In Arbeit"
+
+[[setting]]
+key     = "refresh_interval"
+type    = "int"
+label_key = "settings.refresh_interval.label"
+description_key = "settings.refresh_interval.description"
+default = 300
+min = 60
+max = 3600
+
+# Service entry - background data fetcher
+[[service]]
+id    = "fetcher"
+entry = "service.luau"
+
+# Widget entry - bar widget showing task count
+[[widget]]
+id    = "tasks"
+entry = "widget.luau"
+
+# Panel entry - popup with task list
+[[panel]]
+id    = "tasks"
+entry = "panel.luau"
+width = 420
+height = 600
+placement = "floating"
+position = "center"
+open_near_click = false

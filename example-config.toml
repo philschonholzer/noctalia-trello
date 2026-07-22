@@ -1,0 +1,26 @@
+# Example Noctalia Configuration for Trello Plugin
+# Copy relevant sections to your ~/.config/noctalia/noctalia.toml
+
+# Add the Trello widget to your bar
+[widget.trello]
+type = "philip/trello:tasks"
+
+# Configure the plugin settings
+[plugin_settings."philip/trello"]
+# Get your API credentials from https://trello.com/app-key
+api_key = "your-api-key-here"
+api_token = "your-token-here"
+
+# List of board names to monitor (use exact names from Trello)
+board_names = [
+  "Work Projects",
+  "Personal"
+]
+
+# Name of the list to show tasks from (default: "In Arbeit")
+list_name = "In Arbeit"
+
+# How often to refresh tasks from Trello (in seconds)
+# Default: 300 (5 minutes)
+# Min: 60, Max: 3600
+refresh_interval = 300

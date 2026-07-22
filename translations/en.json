@@ -1,0 +1,37 @@
+{
+  "settings.api_key.label": "Trello API Key",
+  "settings.api_key.description": "Your Trello API key from https://trello.com/app-key",
+  "settings.api_token.label": "Trello API Token",
+  "settings.api_token.description": "Your Trello API token (generate from the API key page)",
+  "settings.board_names.label": "Board Names",
+  "settings.board_names.description": "Names of Trello boards to monitor (e.g., 'Work Projects', 'Personal')",
+  "settings.list_name.label": "List Name",
+  "settings.list_name.description": "Name of the list to show tasks from (default: 'In Arbeit')",
+  "settings.refresh_interval.label": "Refresh Interval",
+  "settings.refresh_interval.description": "How often to fetch tasks from Trello (in seconds)",
+  
+  "panel.title": "Trello Tasks",
+  "panel.empty": "No tasks in progress",
+  "panel.empty.description": "All caught up! No cards in your 'In Arbeit' lists.",
+  "panel.loading": "Loading tasks...",
+  "panel.error": "Failed to load tasks",
+  "panel.error.auth": "Authentication failed. Check your API credentials.",
+  "panel.error.network": "Network error. Check your connection.",
+  "panel.last_update": "Updated {time}",
+  "panel.refresh": "Refresh",
+  
+  "widget.tasks": "tasks",
+  "widget.tooltip": "{count} Trello tasks in progress",
+  "widget.tooltip.empty": "No tasks in progress",
+  
+  "error.no_credentials": "Please configure your Trello API credentials in plugin settings",
+  "error.no_boards": "Please add at least one board name in plugin settings",
+  "error.board_not_found": "Board '{name}' not found",
+  "error.list_not_found": "List '{name}' not found on board '{board}'",
+  
+  "time.just_now": "just now",
+  "time.seconds_ago": "{count}s ago",
+  "time.minutes_ago": "{count}m ago",
+  "time.hours_ago": "{count}h ago",
+  "time.days_ago": "{count}d ago"
+}

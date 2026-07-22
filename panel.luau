@@ -1,0 +1,286 @@
+-- Panel entry: Displays scrollable list of Trello tasks
+-- Shows tasks grouped by board, click to open in webapp-trello
+
+-- Store hovered task index
+local hoveredTask = nil
+
+-- Format time elapsed since last update
+local function formatTimeAgo(timestamp)
+  if not timestamp then
+    return ""
+  end
+  
+  local now = os.time()
+  local diff = now - timestamp
+  
+  if diff < 10 then
+    return noctalia.tr("time.just_now")
+  elseif diff < 60 then
+    return noctalia.tr("time.seconds_ago", { count = tostring(diff) })
+  elseif diff < 3600 then
+    local mins = math.floor(diff / 60)
+    return noctalia.tr("time.minutes_ago", { count = tostring(mins) })
+  elseif diff < 86400 then
+    local hours = math.floor(diff / 3600)
+    return noctalia.tr("time.hours_ago", { count = tostring(hours) })
+  else
+    local days = math.floor(diff / 86400)
+    return noctalia.tr("time.days_ago", { count = tostring(days) })
+  end
+end
+
+-- Open a task URL
+local function openTask(url)
+  if noctalia.commandExists("webapp-trello") then
+    noctalia.runAsync("webapp-trello " .. url)
+    noctalia.log("Trello: Opening task - " .. url)
+  else
+    -- Fallback to default browser
+    noctalia.runAsync("xdg-open " .. url)
+    noctalia.log("Trello: webapp-trello not found, using xdg-open")
+  end
+end
+
+-- Render the panel UI
+local function render()
+  local tasks = noctalia.state.get("tasks") or {}
+  local error = noctalia.state.get("error")
+  local lastUpdate = noctalia.state.get("lastUpdate")
+  
+  -- Build task rows
+  local taskRows = {}
+  
+  if error then
+    -- Show error state
+    table.insert(taskRows, ui.column({ 
+      gap = 12, 
+      align = "center", 
+      padding = 40 
+    }, {
+      ui.glyph({ name = "alert-circle", size = 48, color = "error" }),
+      ui.label({ 
+        text = noctalia.tr("panel.error"), 
+        fontSize = 16, 
+        fontWeight = "bold",
+        color = "error"
+      }),
+      ui.label({ 
+        text = error, 
+        fontSize = 13,
+        color = "on_surface_variant",
+        textAlign = "center",
+        maxWidth = 300
+      })
+    }))
+  elseif #tasks == 0 then
+    -- Show empty state
+    table.insert(taskRows, ui.column({ 
+      gap = 12, 
+      align = "center", 
+      padding = 40 
+    }, {
+      ui.glyph({ name = "checklist", size = 48, color = "on_surface_variant" }),
+      ui.label({ 
+        text = noctalia.tr("panel.empty"), 
+        fontSize = 16, 
+        fontWeight = "bold"
+      }),
+      ui.label({ 
+        text = noctalia.tr("panel.empty.description"), 
+        fontSize = 13,
+        color = "on_surface_variant",
+        textAlign = "center",
+        maxWidth = 300
+      })
+    }))
+  else
+    -- Group tasks by board
+    local tasksByBoard = {}
+    local taskIndex = 0
+    
+    for _, task in ipairs(tasks) do
+      if not tasksByBoard[task.board] then
+        tasksByBoard[task.board] = {}
+      end
+      taskIndex = taskIndex + 1
+      table.insert(tasksByBoard[task.board], {
+        name = task.name,
+        url = task.url,
+        index = taskIndex
+      })
+    end
+    
+    -- Render tasks grouped by board
+    for boardName, boardTasks in pairs(tasksByBoard) do
+      -- Board header
+      table.insert(taskRows, ui.label({ 
+        text = boardName,
+        fontSize = 12,
+        fontWeight = "bold",
+        color = "on_surface_variant",
+        paddingH = 16,
+        paddingV = 8
+      }))
+      
+      -- Tasks in this board
+      for _, task in ipairs(boardTasks) do
+        local taskKey = tostring(task.index)
+        local isHovered = (hoveredTask == taskKey)
+        
+        table.insert(taskRows, ui.row({
+          key = taskKey,
+          gap = 12,
+          align = "center",
+          padding = 12,
+          radius = 8,
+          fill = isHovered and "surface_variant/0.5" or nil,
+          onClick = "onTaskClick",
+          onHover = "onTaskHover"
+        }, {
+          ui.glyph({ 
+            name = "checkbox", 
+            size = 20, 
+            color = "on_surface_variant" 
+          }),
+          ui.column({ gap = 4, flexGrow = 1 }, {
+            ui.label({ 
+              text = task.name,
+              fontSize = 14,
+              fontWeight = "medium"
+            })
+          }),
+          ui.glyph({
+            name = "external-link",
+            size = 16,
+            color = "on_surface_variant"
+          })
+        }))
+      end
+      
+      -- Add spacing between boards
+      table.insert(taskRows, ui.box({ height = 8 }))
+    end
+  end
+  
+  -- Main panel layout
+  panel.render(ui.column({ gap = 0 }, {
+    -- Header
+    ui.row({ 
+      gap = 12, 
+      align = "center", 
+      justify = "space_between",
+      padding = 16,
+      border = "outline_variant",
+      borderWidth = 1
+    }, {
+      ui.label({ 
+        text = noctalia.tr("panel.title"), 
+        fontSize = 18, 
+        fontWeight = "bold",
+        flexGrow = 1
+      }),
+      ui.button({ 
+        glyph = "x", 
+        glyphSize = 18,
+        variant = "ghost",
+        onClick = "onCloseClick" 
+      })
+    }),
+    
+    -- Task list (scrollable)
+    ui.scroll({ 
+      gap = 0,
+      flexGrow = 1
+    }, taskRows),
+    
+    -- Footer with last update time
+    ui.row({ 
+      gap = 12, 
+      align = "center",
+      justify = "space_between",
+      padding = 12,
+      border = "outline_variant",
+      borderWidth = 1,
+      fill = "surface_variant/0.3"
+    }, {
+      ui.label({ 
+        text = lastUpdate and noctalia.tr("panel.last_update", { time = formatTimeAgo(lastUpdate) }) or "",
+        fontSize = 12,
+        color = "on_surface_variant",
+        flexGrow = 1
+      }),
+      ui.button({ 
+        glyph = "refresh",
+        glyphSize = 16,
+        variant = "ghost",
+        controlSize = "sm",
+        tooltip = noctalia.tr("panel.refresh"),
+        onClick = "onRefreshClick"
+      })
+    })
+  }))
+end
+
+-- Called when panel opens
+function onOpen(context)
+  hoveredTask = nil
+  render()
+end
+
+-- Handle hover state changes
+function onTaskHover(state, key)
+  if state == "true" then
+    hoveredTask = key
+  else
+    hoveredTask = nil
+  end
+  render()
+end
+
+-- Called when a task row is clicked
+-- Unfortunately, onClick doesn't pass the key, only onHover does
+-- So we use the last hovered task as a workaround
+function onTaskClick()
+  if hoveredTask then
+    local taskIndex = tonumber(hoveredTask)
+    if taskIndex then
+      local tasks = noctalia.state.get("tasks") or {}
+      if taskIndex >= 1 and taskIndex <= #tasks then
+        openTask(tasks[taskIndex].url)
+      end
+    end
+  end
+end
+
+-- Close button handler
+function onCloseClick()
+  panel.close()
+end
+
+-- Refresh button handler  
+function onRefreshClick()
+  -- The service will automatically refresh based on its interval
+  -- We can just show the current state
+  render()
+end
+
+-- Watch for state changes
+noctalia.state.watch("tasks", function(value)
+  render()
+end)
+
+noctalia.state.watch("error", function(value)
+  render()
+end)
+
+noctalia.state.watch("lastUpdate", function(value)
+  render()
+end)
+
+-- Set update interval for time display
+panel.setWantsSecondTicks(true)
+
+function update()
+  -- Re-render every minute to update "time ago" display
+  render()
+end
