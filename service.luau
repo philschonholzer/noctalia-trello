@@ -28,6 +28,35 @@ local function init()
   return true
 end
 
+-- Fetch current user info
+local function fetchCurrentUser(callback)
+  local apiKey = noctalia.getConfig("api_key")
+  local apiToken = noctalia.getConfig("api_token")
+  
+  local url = "https://api.trello.com/1/members/me?key=" .. 
+              noctalia.string.urlEncode(apiKey) .. 
+              "&token=" .. noctalia.string.urlEncode(apiToken)
+  
+  noctalia.http({
+    url = url,
+    method = "GET"
+  }, function(response)
+    if not response.ok then
+      noctalia.log("Trello: Failed to fetch user info - status " .. tostring(response.status))
+      callback(nil, "Failed to fetch user info")
+      return
+    end
+    
+    local user = noctalia.json.decode(response.body)
+    if not user or not user.id then
+      callback(nil, "Invalid user response")
+      return
+    end
+    
+    callback(user, nil)
+  end)
+end
+
 -- Fetch all boards for the user
 local function fetchBoards(callback)
   local apiKey = noctalia.getConfig("api_key")
@@ -95,12 +124,13 @@ local function fetchLists(boardId, callback)
   end)
 end
 
--- Fetch cards from a list
-local function fetchCards(listId, callback)
+-- Fetch cards from a list (only cards assigned to the current user)
+local function fetchCards(listId, userId, callback)
   local apiKey = noctalia.getConfig("api_key")
   local apiToken = noctalia.getConfig("api_token")
   
-  local url = "https://api.trello.com/1/lists/" .. listId .. "/cards?key=" .. 
+  -- Include members information in the response
+  local url = "https://api.trello.com/1/lists/" .. listId .. "/cards?members=true&key=" .. 
               noctalia.string.urlEncode(apiKey) .. 
               "&token=" .. noctalia.string.urlEncode(apiToken)
   
@@ -119,7 +149,20 @@ local function fetchCards(listId, callback)
       return
     end
     
-    callback(cards, nil)
+    -- Filter cards to only include those assigned to the current user
+    local filteredCards = {}
+    for _, card in ipairs(cards) do
+      if card.idMembers then
+        for _, memberId in ipairs(card.idMembers) do
+          if memberId == userId then
+            table.insert(filteredCards, card)
+            break
+          end
+        end
+      end
+    end
+    
+    callback(filteredCards, nil)
   end)
 end
 
@@ -138,8 +181,8 @@ local function fetchTasks()
   local boardNames = noctalia.getConfig("board_names")
   local listName = noctalia.getConfig("list_name")
   
-  -- Step 1: Fetch all boards
-  fetchBoards(function(boards, err)
+  -- Step 1: Fetch current user info
+  fetchCurrentUser(function(user, err)
     if err then
       noctalia.state.set("error", noctalia.tr("panel.error.network"))
       noctalia.state.set("tasks", {})
@@ -147,90 +190,102 @@ local function fetchTasks()
       return
     end
     
-    -- Step 2: Process each configured board
-    local allTasks = {}
-    local remainingBoards = #boardNames
+    local userId = user.id
     
-    for _, boardName in ipairs(boardNames) do
-      local boardId = findBoardId(boardName, boards)
+    -- Step 2: Fetch all boards
+    fetchBoards(function(boards, err)
+      if err then
+        noctalia.state.set("error", noctalia.tr("panel.error.network"))
+        noctalia.state.set("tasks", {})
+        isFetching = false
+        return
+      end
       
-      if not boardId then
-        noctalia.log("Trello: Board not found - " .. boardName)
-        remainingBoards = remainingBoards - 1
+      -- Step 3: Process each configured board
+      local allTasks = {}
+      local remainingBoards = #boardNames
+      
+      for _, boardName in ipairs(boardNames) do
+        local boardId = findBoardId(boardName, boards)
         
-        if remainingBoards == 0 then
-          -- All boards processed
-          noctalia.state.set("tasks", allTasks)
-          noctalia.state.set("error", nil)
-          noctalia.state.set("lastUpdate", os.time())
-          isFetching = false
-        end
-      else
-        -- Step 3: Fetch lists for this board
-        fetchLists(boardId, function(lists, err)
-          if err then
-            noctalia.log("Trello: Failed to fetch lists for " .. boardName)
-            remainingBoards = remainingBoards - 1
-            
-            if remainingBoards == 0 then
-              noctalia.state.set("tasks", allTasks)
-              noctalia.state.set("error", nil)
-              noctalia.state.set("lastUpdate", os.time())
-              isFetching = false
-            end
-            return
-          end
+        if not boardId then
+          noctalia.log("Trello: Board not found - " .. boardName)
+          remainingBoards = remainingBoards - 1
           
-          -- Step 4: Find the target list
-          local targetList = nil
-          for _, list in ipairs(lists) do
-            if list.name == listName then
-              targetList = list
-              break
-            end
+          if remainingBoards == 0 then
+            -- All boards processed
+            noctalia.state.set("tasks", allTasks)
+            noctalia.state.set("error", nil)
+            noctalia.state.set("lastUpdate", os.time())
+            isFetching = false
           end
-          
-          if not targetList then
-            noctalia.log("Trello: List '" .. listName .. "' not found on board " .. boardName)
-            remainingBoards = remainingBoards - 1
-            
-            if remainingBoards == 0 then
-              noctalia.state.set("tasks", allTasks)
-              noctalia.state.set("error", nil)
-              noctalia.state.set("lastUpdate", os.time())
-              isFetching = false
-            end
-            return
-          end
-          
-          -- Step 5: Fetch cards from the list
-          fetchCards(targetList.id, function(cards, err)
+        else
+          -- Step 4: Fetch lists for this board
+          fetchLists(boardId, function(lists, err)
             if err then
-              noctalia.log("Trello: Failed to fetch cards from " .. boardName)
-            else
-              -- Add cards to results
-              for _, card in ipairs(cards) do
-                table.insert(allTasks, {
-                  name = card.name,
-                  board = boardName,
-                  url = card.shortUrl or card.url
-                })
+              noctalia.log("Trello: Failed to fetch lists for " .. boardName)
+              remainingBoards = remainingBoards - 1
+              
+              if remainingBoards == 0 then
+                noctalia.state.set("tasks", allTasks)
+                noctalia.state.set("error", nil)
+                noctalia.state.set("lastUpdate", os.time())
+                isFetching = false
+              end
+              return
+            end
+            
+            -- Step 5: Find the target list
+            local targetList = nil
+            for _, list in ipairs(lists) do
+              if list.name == listName then
+                targetList = list
+                break
               end
             end
             
-            remainingBoards = remainingBoards - 1
-            
-            -- Check if all boards are processed
-            if remainingBoards == 0 then
-              noctalia.state.set("tasks", allTasks)
-              noctalia.state.set("error", nil)
-              noctalia.state.set("lastUpdate", os.time())
-              isFetching = false
+            if not targetList then
+              noctalia.log("Trello: List '" .. listName .. "' not found on board " .. boardName)
+              remainingBoards = remainingBoards - 1
+              
+              if remainingBoards == 0 then
+                noctalia.state.set("tasks", allTasks)
+                noctalia.state.set("error", nil)
+                noctalia.state.set("lastUpdate", os.time())
+                isFetching = false
+              end
+              return
             end
+            
+            -- Step 6: Fetch cards from the list (filtered by user)
+            fetchCards(targetList.id, userId, function(cards, err)
+              if err then
+                noctalia.log("Trello: Failed to fetch cards from " .. boardName)
+              else
+                -- Add cards to results
+                for _, card in ipairs(cards) do
+                  table.insert(allTasks, {
+                    name = card.name,
+                    board = boardName,
+                    url = card.shortUrl or card.url
+                  })
+                end
+              end
+              
+              remainingBoards = remainingBoards - 1
+              
+              -- Check if all boards are processed
+              if remainingBoards == 0 then
+                noctalia.state.set("tasks", allTasks)
+                noctalia.state.set("error", nil)
+                noctalia.state.set("lastUpdate", os.time())
+                isFetching = false
+              end
+            end)
           end)
-        end)
+        end
       end
-    end
+    end)
   end)
 end
 
