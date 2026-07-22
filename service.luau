@@ -4,11 +4,73 @@
 local boardCache = {} -- Cache board IDs to avoid repeated lookups
 local isFetching = false
 
+-- Get board configuration (supports multiple formats)
+local function getBoardConfig()
+  -- Format 1: JSON string in board_config (advanced)
+  local boardConfig = noctalia.getConfig("board_config")
+  if boardConfig and type(boardConfig) == "string" and boardConfig ~= "" then
+    noctalia.log("Trello: Attempting to parse board_config JSON")
+    local success, parsed = pcall(function()
+      return noctalia.json.decode(boardConfig)
+    end)
+    
+    if success and parsed and type(parsed) == "table" then
+      noctalia.log("Trello: Using JSON board_config format")
+      local result = {}
+      for boardName, listName in pairs(parsed) do
+        table.insert(result, {
+          name = boardName,
+          list_name = listName
+        })
+      end
+      noctalia.log("Trello: Configured " .. #result .. " boards from JSON")
+      return result
+    else
+      noctalia.log("Trello: Failed to parse board_config JSON: " .. tostring(boardConfig))
+    end
+  end
+  
+  -- Format 2: board_names and list_name (simple format - all boards use same list)
+  local boardNames = noctalia.getConfig("board_names")
+  local listName = noctalia.getConfig("list_name")
+  
+  if boardNames ~= nil then
+    noctalia.log("Trello: board_names type = " .. type(boardNames))
+    if type(boardNames) == "table" then
+      noctalia.log("Trello: board_names has " .. #boardNames .. " entries")
+    end
+  else
+    noctalia.log("Trello: board_names is nil")
+  end
+  
+  if listName ~= nil then
+    noctalia.log("Trello: list_name = " .. tostring(listName))
+  else
+    noctalia.log("Trello: list_name is nil")
+  end
+  
+  if boardNames and type(boardNames) == "table" and #boardNames > 0 and listName then
+    noctalia.log("Trello: Using board_names + list_name format")
+    local result = {}
+    for _, name in ipairs(boardNames) do
+      table.insert(result, {
+        name = name,
+        list_name = listName
+      })
+    end
+    noctalia.log("Trello: Configured " .. #result .. " boards from board_names")
+    return result
+  end
+  
+  noctalia.log("Trello: No valid board configuration found")
+  return nil
+end
+
 -- Initialize and start the service
 local function init()
   local apiKey = noctalia.getConfig("api_key")
   local apiToken = noctalia.getConfig("api_token")
-  local boardNames = noctalia.getConfig("board_names")
+  local boardConfig = getBoardConfig()
   
   -- Validate configuration
   if not apiKey or apiKey == "" or not apiToken or apiToken == "" then
@@ -18,7 +80,7 @@ local function init()
     return false
   end
   
-  if not boardNames or #boardNames == 0 then
+  if not boardConfig or #boardConfig == 0 then
     noctalia.state.set("tasks", {})
     noctalia.state.set("error", noctalia.tr("error.no_boards"))
     noctalia.log("Trello: No boards configured")
@@ -178,8 +240,7 @@ local function fetchTasks()
   end
   
   isFetching = true
-  local boardNames = noctalia.getConfig("board_names")
-  local listName = noctalia.getConfig("list_name")
+  local boardConfig = getBoardConfig()
   
   -- Step 1: Fetch current user info
   fetchCurrentUser(function(user, err)
@@ -203,9 +264,11 @@ local function fetchTasks()
       
       -- Step 3: Process each configured board
       local allTasks = {}
-      local remainingBoards = #boardNames
+      local remainingBoards = #boardConfig
       
-      for _, boardName in ipairs(boardNames) do
+      for _, boardInfo in ipairs(boardConfig) do
+        local boardName = boardInfo.name
+        local listName = boardInfo.list_name
         local boardId = findBoardId(boardName, boards)
         
         if not boardId then

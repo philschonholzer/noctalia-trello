@@ -3,10 +3,12 @@
   "settings.api_key.description": "Your Trello API key from https://trello.com/app-key",
   "settings.api_token.label": "Trello API Token",
   "settings.api_token.description": "Your Trello API token (generate from the API key page)",
+  "settings.board_config.label": "Board Configuration (Advanced)",
+  "settings.board_config.description": "JSON configuration for per-board list names: {\"Board Name\": \"List Name\", ...}",
   "settings.board_names.label": "Board Names",
   "settings.board_names.description": "Names of Trello boards to monitor (e.g., 'Work Projects', 'Personal')",
   "settings.list_name.label": "List Name",
-  "settings.list_name.description": "Name of the list to show tasks from (default: 'In Arbeit')",
+  "settings.list_name.description": "Name of the list to show tasks from (applies to all boards unless board_config is set)",
   "settings.refresh_interval.label": "Refresh Interval",
   "settings.refresh_interval.description": "How often to fetch tasks from Trello (in seconds)",
   

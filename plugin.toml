@@ -1,6 +1,6 @@
 id         = "philip/trello"
 name       = "Trello Tasks"
-version    = "1.0.0"
+version    = "1.0.1"
 plugin_api = 6
 min_noctalia = "5.0.0"
 author     = "philip"
@@ -23,6 +23,14 @@ type    = "string"
 label_key = "settings.api_token.label"
 description_key = "settings.api_token.description"
 default = ""
+
+[[setting]]
+key     = "board_config"
+type    = "string"
+label_key = "settings.board_config.label"
+description_key = "settings.board_config.description"
+default = ""
+advanced = true
 
 [[setting]]
 key     = "board_names"

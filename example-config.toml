@@ -11,14 +11,13 @@ type = "philip/trello:tasks"
 api_key = "your-api-key-here"
 api_token = "your-token-here"
 
-# List of board names to monitor (use exact names from Trello)
-board_names = [
-  "Work Projects",
-  "Personal"
-]
+# Option 1: Per-board list names (Advanced)
+# Use JSON format in board_config setting
+board_config = '{"Work Projects": "In Progress", "Personal": "In Arbeit", "App-Entwicklung": "In Arbeit"}'
 
-# Name of the list to show tasks from (default: "In Arbeit")
-list_name = "In Arbeit"
+# Option 2: Simple format - all boards use the same list name
+# board_names = ["Work Projects", "Personal"]
+# list_name = "In Arbeit"
 
 # How often to refresh tasks from Trello (in seconds)
 # Default: 300 (5 minutes)
