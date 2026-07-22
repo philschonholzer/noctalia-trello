@@ -2,6 +2,7 @@ id         = "philip/trello"
 name       = "Trello Tasks"
 version    = "1.0.0"
 plugin_api = 6
+min_noctalia = "5.0.0"
 author     = "philip"
 license    = "MIT"
 icon       = "checklist"
@@ -58,7 +59,7 @@ entry = "widget.luau"
 
 # Panel entry - popup with task list
 [[panel]]
-id    = "tasks"
+id    = "panel"
 entry = "panel.luau"
 width = 420
 height = 600

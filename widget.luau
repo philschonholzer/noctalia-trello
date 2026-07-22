@@ -47,7 +47,7 @@ end)
 
 -- Open panel when clicked
 function onClick()
-  noctalia.togglePanel("philip/trello:tasks")
+  noctalia.togglePanel("philip/trello:panel")
 end
 
 -- Initial render
