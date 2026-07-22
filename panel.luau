@@ -263,9 +263,11 @@ end
 
 -- Refresh button handler  
 function onRefreshClick()
-  -- The service will automatically refresh based on its interval
-  -- We can just show the current state
-  render()
+  -- Trigger a manual refresh in the service
+  noctalia.log("Trello Panel: Refresh button clicked")
+  -- We need to trigger the service to fetch new data
+  -- The service listens to a state change to trigger refresh
+  noctalia.state.set("manualRefresh", os.time())
 end
 
 -- Watch for state changes

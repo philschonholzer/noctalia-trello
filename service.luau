@@ -399,6 +399,20 @@ function update()
   fetchTasks()
 end
 
+-- Manual refresh function that can be triggered from the panel
+function onManualRefresh()
+  noctalia.log("Trello: Manual refresh triggered")
+  fetchTasks()
+end
+
+-- Watch for manual refresh requests from the panel
+noctalia.state.watch("manualRefresh", function(value)
+  if value then
+    noctalia.log("Trello: Manual refresh requested")
+    fetchTasks()
+  end
+end)
+
 -- Handle configuration changes
 function onConfigChanged()
   noctalia.log("Trello: Configuration changed, clearing cache")
@@ -406,7 +420,9 @@ function onConfigChanged()
   noctalia.state.set("tasks", {})
   noctalia.state.set("error", nil)
   
-  -- Fetch immediately with new config
+  -- Update the interval with new config and fetch immediately
+  local interval = noctalia.getConfig("refresh_interval")
+  noctalia.setUpdateInterval(interval * 1000) -- Convert to milliseconds
   fetchTasks()
 end
 
@@ -415,6 +431,8 @@ if not init() then
   -- If initialization fails, set a longer interval and wait
   noctalia.setUpdateInterval(30000)
 else
-  -- Start fetching immediately
+  -- Set the update interval and start fetching
+  local interval = noctalia.getConfig("refresh_interval")
+  noctalia.setUpdateInterval(interval * 1000) -- Convert to milliseconds
   fetchTasks()
 end
