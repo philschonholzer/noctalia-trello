@@ -203,7 +203,8 @@ local function render()
     
     -- Task list (scrollable)
     ui.scroll({ 
-      padding = 8,
+      paddingV = 4,
+      paddingH = 16,
       flexGrow = 1,
       fill = "surface"
     }, taskRows),
@@ -213,8 +214,8 @@ local function render()
       gap = 12, 
       align = "center",
       justify = "space_between",
-      padding = 12,
       border = "outline_variant",
+      paddingV = 4,
       borderWidth = 1,
       fill = "surface_variant/0.3"
     }, {
@@ -232,7 +233,8 @@ local function render()
         tooltip = noctalia.tr("panel.refresh"),
         onClick = "onRefreshClick"
       })
-    })
+    }), 
+    ui.row({minHeight = 16})
   }))
 end
 
