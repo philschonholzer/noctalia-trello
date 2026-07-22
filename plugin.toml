@@ -69,7 +69,7 @@ entry = "widget.luau"
 [[panel]]
 id    = "panel"
 entry = "panel.luau"
-width = 420
+width = 600
 height = 600
 placement = "floating"
 position = "center"
