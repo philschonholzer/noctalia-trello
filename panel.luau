@@ -158,12 +158,12 @@ local function render()
       end
       
       -- Add spacing between boards
-      table.insert(taskRows, ui.box({ height = 8 }))
+      table.insert(taskRows, ui.box({ height = 8, fill = "surface" }))
     end
   end
   
   -- Main panel layout
-  panel.render(ui.column({ gap = 0 }, {
+  panel.render(ui.column({ gap = 0, height = 600 }, {
     -- Header
     ui.row({ 
       gap = 12, 
@@ -189,8 +189,8 @@ local function render()
     
     -- Task list (scrollable)
     ui.scroll({ 
-      gap = 0,
-      flexGrow = 1
+      flexGrow = 1,
+      fill = "surface"
     }, taskRows),
     
     -- Footer with last update time
