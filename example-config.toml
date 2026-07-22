@@ -11,11 +11,14 @@ type = "philip/trello:tasks"
 api_key = "your-api-key-here"
 api_token = "your-token-here"
 
-# Option 1: Per-board list names (Advanced)
-# Use JSON format in board_config setting
-board_config = '{"Work Projects": "In Progress", "Personal": "In Arbeit", "App-Entwicklung": "In Arbeit"}'
+# Option 1: Per-board list names with preserved order (Recommended)
+# Use JSON array format - boards appear in the order listed
+board_config = '[{"board": "Work Projects", "list": "In Progress"}, {"board": "Personal", "list": "In Arbeit"}, {"board": "App-Entwicklung", "list": "In Arbeit"}]'
 
-# Option 2: Simple format - all boards use the same list name
+# Option 2: Per-board list names with object format (boards sorted alphabetically)
+# board_config = '{"Work Projects": "In Progress", "Personal": "In Arbeit", "App-Entwicklung": "In Arbeit"}'
+
+# Option 3: Simple format - all boards use the same list name
 # board_names = ["Work Projects", "Personal"]
 # list_name = "In Arbeit"
 

@@ -17,12 +17,35 @@ local function getBoardConfig()
     if success and parsed and type(parsed) == "table" then
       noctalia.log("Trello: Using JSON board_config format")
       local result = {}
-      for boardName, listName in pairs(parsed) do
-        table.insert(result, {
-          name = boardName,
-          list_name = listName
-        })
+      
+      -- Check if it's an array format (ordered)
+      if #parsed > 0 then
+        -- Array format: [{"board": "Name", "list": "List Name"}, ...]
+        for _, entry in ipairs(parsed) do
+          if entry.board and entry.list then
+            table.insert(result, {
+              name = entry.board,
+              list_name = entry.list
+            })
+          end
+        end
+      else
+        -- Object format (unordered, deprecated but still supported)
+        -- To get consistent ordering, we'll sort alphabetically by board name
+        local boardNames = {}
+        for boardName, _ in pairs(parsed) do
+          table.insert(boardNames, boardName)
+        end
+        table.sort(boardNames)
+        
+        for _, boardName in ipairs(boardNames) do
+          table.insert(result, {
+            name = boardName,
+            list_name = parsed[boardName]
+          })
+        end
       end
+      
       noctalia.log("Trello: Configured " .. #result .. " boards from JSON")
       return result
     else
@@ -266,7 +289,7 @@ local function fetchTasks()
       local allTasks = {}
       local remainingBoards = #boardConfig
       
-      for _, boardInfo in ipairs(boardConfig) do
+      for boardIndex, boardInfo in ipairs(boardConfig) do
         local boardName = boardInfo.name
         local listName = boardInfo.list_name
         local boardId = findBoardId(boardName, boards)
@@ -276,7 +299,10 @@ local function fetchTasks()
           remainingBoards = remainingBoards - 1
           
           if remainingBoards == 0 then
-            -- All boards processed
+            -- All boards processed - sort by board order before setting state
+            table.sort(allTasks, function(a, b)
+              return a.boardOrder < b.boardOrder
+            end)
             noctalia.state.set("tasks", allTasks)
             noctalia.state.set("error", nil)
             noctalia.state.set("lastUpdate", os.time())
@@ -290,6 +316,10 @@ local function fetchTasks()
               remainingBoards = remainingBoards - 1
               
               if remainingBoards == 0 then
+                -- All boards processed - sort by board order before setting state
+                table.sort(allTasks, function(a, b)
+                  return a.boardOrder < b.boardOrder
+                end)
                 noctalia.state.set("tasks", allTasks)
                 noctalia.state.set("error", nil)
                 noctalia.state.set("lastUpdate", os.time())
@@ -312,6 +342,10 @@ local function fetchTasks()
               remainingBoards = remainingBoards - 1
               
               if remainingBoards == 0 then
+                -- All boards processed - sort by board order before setting state
+                table.sort(allTasks, function(a, b)
+                  return a.boardOrder < b.boardOrder
+                end)
                 noctalia.state.set("tasks", allTasks)
                 noctalia.state.set("error", nil)
                 noctalia.state.set("lastUpdate", os.time())
@@ -325,11 +359,12 @@ local function fetchTasks()
               if err then
                 noctalia.log("Trello: Failed to fetch cards from " .. boardName)
               else
-                -- Add cards to results
+                -- Add cards to results with board order
                 for _, card in ipairs(cards) do
                   table.insert(allTasks, {
                     name = card.name,
                     board = boardName,
+                    boardOrder = boardIndex,  -- Track the configured order
                     url = card.shortUrl or card.url
                   })
                 end
@@ -339,6 +374,10 @@ local function fetchTasks()
               
               -- Check if all boards are processed
               if remainingBoards == 0 then
+                -- Sort tasks by board order before setting state
+                table.sort(allTasks, function(a, b)
+                  return a.boardOrder < b.boardOrder
+                end)
                 noctalia.state.set("tasks", allTasks)
                 noctalia.state.set("error", nil)
                 noctalia.state.set("lastUpdate", os.time())

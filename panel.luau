@@ -94,13 +94,15 @@ local function render()
       })
     }))
   else
-    -- Group tasks by board
+    -- Group tasks by board while preserving order
     local tasksByBoard = {}
+    local boardOrder = {}  -- Track the order in which boards first appear
     local taskIndex = 0
     
     for _, task in ipairs(tasks) do
       if not tasksByBoard[task.board] then
         tasksByBoard[task.board] = {}
+        table.insert(boardOrder, task.board)  -- Remember the order
       end
       taskIndex = taskIndex + 1
       table.insert(tasksByBoard[task.board], {
@@ -110,8 +112,10 @@ local function render()
       })
     end
     
-    -- Render tasks grouped by board
-    for boardName, boardTasks in pairs(tasksByBoard) do
+    -- Render tasks grouped by board in the order they were configured
+    for _, boardName in ipairs(boardOrder) do
+      local boardTasks = tasksByBoard[boardName]
+      
       -- Board header
       table.insert(taskRows, ui.label({ 
         text = boardName,
