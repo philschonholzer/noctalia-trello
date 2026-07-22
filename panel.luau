@@ -4,6 +4,17 @@
 -- Store hovered task index
 local hoveredTask = nil
 
+-- Per-row callbacks need distinct global names; the reconciler dispatches
+-- callbacks by name only. getfenv() is the script environment lua_getglobal
+-- reads from, so assigning into it defines the callback the host will find.
+local env = getfenv()
+local function rowCallback(prefix, index, fn)
+  local name = prefix .. "_" .. index
+  noctalia.log("Trello Panel: Registering callback " .. name)
+  env[name] = fn
+  return name
+end
+
 -- Format time elapsed since last update
 local function formatTimeAgo(timestamp)
   if not timestamp then
@@ -122,41 +133,39 @@ local function render()
         fontSize = 12,
         fontWeight = "bold",
         color = "on_surface_variant",
-        paddingH = 16,
-        paddingV = 8
       }))
       
       -- Tasks in this board
       for _, task in ipairs(boardTasks) do
         local taskKey = tostring(task.index)
-        local isHovered = (hoveredTask == taskKey)
         
+        -- Task row with open button
         table.insert(taskRows, ui.row({
           key = taskKey,
-          gap = 12,
+          gap = 10,
           align = "center",
-          padding = 12,
-          radius = 8,
-          fill = isHovered and "surface_variant/0.5" or nil,
-          onClick = "onTaskClick",
-          onHover = "onTaskHover"
         }, {
           ui.glyph({ 
             name = "checkbox", 
             size = 20, 
             color = "on_surface_variant" 
           }),
-          ui.column({ gap = 4, flexGrow = 1 }, {
-            ui.label({ 
-              text = task.name,
-              fontSize = 14,
-              fontWeight = "medium"
-            })
+          ui.label({ 
+            text = task.name,
+            fontSize = 14,
+            fontWeight = "medium",
+            color = "on_surface",
+            flexGrow = 1
           }),
-          ui.glyph({
-            name = "external-link",
-            size = 16,
-            color = "on_surface_variant"
+          ui.button({
+            glyph = "external-link",
+            glyphSize = 18,
+            variant = "ghost",
+            tooltip = "Open in Trello",
+            onClick = rowCallback("taskClick", task.index, function()
+              noctalia.log("Trello Panel: Task clicked - " .. task.name .. " - " .. task.url)
+              openTask(task.url)
+            end)
           })
         }))
       end
@@ -173,7 +182,7 @@ local function render()
       gap = 12, 
       align = "center", 
       justify = "space_between",
-      padding = 16,
+      padding = 8,
       border = "outline_variant",
       borderWidth = 1
     }, {
@@ -193,6 +202,7 @@ local function render()
     
     -- Task list (scrollable)
     ui.scroll({ 
+      padding = 8,
       flexGrow = 1,
       fill = "surface"
     }, taskRows),
@@ -227,33 +237,20 @@ end
 
 -- Called when panel opens
 function onOpen(context)
+  noctalia.log("Trello Panel: onOpen called")
   hoveredTask = nil
   render()
 end
 
 -- Handle hover state changes
 function onTaskHover(state, key)
+  noctalia.log("Trello Panel: onTaskHover called - state=" .. tostring(state) .. ", key=" .. tostring(key))
   if state == "true" then
     hoveredTask = key
   else
     hoveredTask = nil
   end
   render()
-end
-
--- Called when a task row is clicked
--- Unfortunately, onClick doesn't pass the key, only onHover does
--- So we use the last hovered task as a workaround
-function onTaskClick()
-  if hoveredTask then
-    local taskIndex = tonumber(hoveredTask)
-    if taskIndex then
-      local tasks = noctalia.state.get("tasks") or {}
-      if taskIndex >= 1 and taskIndex <= #tasks then
-        openTask(tasks[taskIndex].url)
-      end
-    end
-  end
 end
 
 -- Close button handler
