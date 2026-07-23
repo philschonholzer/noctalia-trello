@@ -393,9 +393,6 @@ end
 
 -- Update function called periodically
 function update()
-  local interval = noctalia.getConfig("refresh_interval")
-  noctalia.setUpdateInterval(interval * 1000) -- Convert to milliseconds
-  
   fetchTasks()
 end
 
@@ -408,7 +405,7 @@ end
 -- Watch for manual refresh requests from the panel
 noctalia.state.watch("manualRefresh", function(value)
   if value then
-    noctalia.log("Trello: Manual refresh requested")
+    noctalia.log("Trello: Manual refresh requested at " .. tostring(value))
     fetchTasks()
   end
 end)
