@@ -15,27 +15,30 @@ A Noctalia v5 plugin that displays your in-progress Trello cards from the "In Ar
 
 ### 1. Get Trello API Credentials
 
-1. Go to https://trello.com/app-key
+1. Go to <https://trello.com/app-key>
 2. Copy your **API Key**
 3. Click the "Token" link to generate a **Token**
 4. Copy the token (it's a long string)
 
 ### 2. Install the Plugin
 
-Copy this plugin directory to your Noctalia plugins folder:
+Place it under `$XDG_DATA_HOME/noctalia/plugins/` (defaults to `~/.local/share/noctalia/plugins/`). The directory name must match the plugin id (`philip/trello`):
 
 ```bash
-# For local plugins
-mkdir -p ~/.local/share/noctalia/plugins
-cp -r noctalia-trello ~/.local/share/noctalia/plugins/
+# Symlink from your dev directory (recommended for development)
+mkdir -p ~/.local/share/noctalia/plugins/philip
+ln -s ~/dev/private/noctalia-trello ~/.local/share/noctalia/plugins/philip/trello
 
-# Or for system-wide (requires sudo)
-sudo cp -r noctalia-trello /usr/share/noctalia/plugins/
+# Or copy directly
+mkdir -p ~/.local/share/noctalia/plugins/philip
+cp -r ~/dev/private/noctalia-trello ~/.local/share/noctalia/plugins/philip/trello
 ```
+
+Then enable "Trello Tasks" in **Settings → Plugins**. The plugin is auto-discovered if `$XDG_DATA_HOME` is set; if not (it was empty for me), add a **plugin source** in **Settings → Plugins** pointing to `~/.local/share/noctalia/plugins/philip` instead.
 
 ### 3. Configure Noctalia
 
-Add the widget to your Noctalia config (`~/.config/noctalia/noctalia.toml`):
+Add the widget to your bar (via **Settings → Plugins → Trello Tasks Config** and **Settings → Bar** in the GUI, or by editing `~/.config/noctalia/noctalia.toml`):
 
 ```toml
 # Add the widget to your bar
@@ -45,9 +48,11 @@ type = "philip/trello:tasks"
 # Configure plugin settings
 [plugin_settings."philip/trello"]
 api_key = "your-api-key-here"
-api_token = "your-api-token-here"
-board_names = ["Work Projects", "Personal"]
-list_name = "In Arbeit"
+api_token = "your-token-here"
+
+# Per-board list names with preserved order (Recommended)
+board_config = '[{"board": "Work Projects", "list": "In Progress"}, {"board": "Personal", "list": "In Arbeit"}]'
+
 refresh_interval = 300
 ```
 
@@ -67,28 +72,31 @@ Configure these in the `[plugin_settings."philip/trello"]` section:
 |---------|------|---------|-------------|
 | `api_key` | string | "" | Your Trello API key |
 | `api_token` | string | "" | Your Trello API token |
-| `board_names` | list | [] | Names of boards to monitor (e.g., `["Work", "Personal"]`) |
-| `list_name` | string | "In Arbeit" | Name of the list to show tasks from |
+| `board_config` | string | `'[]'` | JSON string with per-board list names. Recommended: `'[{"board":"...","list":"..."}]'` (preserves order). Alternative: `'{"board":"list"}'` (sorted alphabetically) |
+| `board_names` | list | [] | *(Legacy)* Names of boards to monitor (e.g., `["Work", "Personal"]`); requires `list_name` |
+| `list_name` | string | "In Arbeit" | *(Legacy)* Name of the list to show tasks from; used with `board_names` |
 | `refresh_interval` | int | 300 | Seconds between API refreshes (60-3600) |
 
 ### Finding Board Names
 
 To find your exact board names:
 
-1. Go to https://trello.com
+1. Go to <https://trello.com>
 2. Look at your board titles - use the exact names
-3. Add them to the `board_names` list in your config
+3. Add them to your `board_config` in the config
 
-Example board names:
-- "Work Projects"
-- "Personal Tasks"
-- "Team Planning"
+Example board entries:
+
+- `{"board": "Work Projects", "list": "In Progress"}`
+- `{"board": "Personal Tasks", "list": "To Do"}`
+- `{"board": "Team Planning", "list": "In Arbeit"}`
 
 ## Usage
 
 ### Bar Widget
 
 The widget shows:
+
 - Trello checklist icon
 - Number of tasks (e.g., "3")
 - Color: Primary (tasks exist), Muted (no tasks), Red (error)
@@ -99,6 +107,7 @@ The widget shows:
 ### Task Panel
 
 The panel displays:
+
 - Tasks grouped by board name
 - Task name and board
 - Click any task to open in `webapp-trello`
@@ -110,6 +119,7 @@ The panel displays:
 Tasks open in `webapp-trello` (if installed). If not found, falls back to `xdg-open`.
 
 Install webapp-trello:
+
 ```bash
 # Check if you have it
 which webapp-trello
@@ -150,7 +160,7 @@ which webapp-trello
 ### Plugin Structure
 
 ```
-noctalia-trello/
+philip/trello/              # symlink → ~/dev/private/noctalia-trello
 ├── plugin.toml          # Manifest with settings schema
 ├── service.luau         # Background service for API calls
 ├── widget.luau          # Bar widget entry
