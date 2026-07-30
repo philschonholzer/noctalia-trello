@@ -11,16 +11,15 @@ type = "philip/trello:tasks"
 api_key = "your-api-key-here"
 api_token = "your-token-here"
 
-# Option 1: Per-board list names with preserved order (Recommended)
-# Use JSON array format - boards appear in the order listed
-board_config = '[{"board": "Work Projects", "list": "In Progress"}, {"board": "Personal", "list": "In Arbeit"}, {"board": "App-Entwicklung", "list": "In Arbeit"}]'
-
-# Option 2: Per-board list names with object format (boards sorted alphabetically)
-# board_config = '{"Work Projects": "In Progress", "Personal": "In Arbeit", "App-Entwicklung": "In Arbeit"}'
-
-# Option 3: Simple format - all boards use the same list name
-# board_names = ["Work Projects", "Personal"]
-# list_name = "In Arbeit"
+# Configure up to 10 boards with their respective list names
+board_1 = "Work Projects"
+list_1  = "In Progress"
+board_2 = "Personal"
+list_2  = "In Arbeit"
+board_3 = "App-Entwicklung"
+list_3  = "In Arbeit"
+# board_4 = "..."
+# list_4  = "..."
 
 # How often to refresh tasks from Trello (in seconds)
 # Default: 300 (5 minutes)

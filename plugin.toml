@@ -25,26 +25,124 @@ description_key = "settings.api_token.description"
 default = ""
 
 [[setting]]
-key     = "board_config"
+key     = "board_1"
 type    = "string"
-label_key = "settings.board_config.label"
-description_key = "settings.board_config.description"
+label_key = "settings.board_1.label"
 default = ""
-advanced = true
 
 [[setting]]
-key     = "board_names"
-type    = "string_list"
-label_key = "settings.board_names.label"
-description_key = "settings.board_names.description"
-default = []
-
-[[setting]]
-key     = "list_name"
+key     = "list_1"
 type    = "string"
-label_key = "settings.list_name.label"
-description_key = "settings.list_name.description"
-default = "In Arbeit"
+label_key = "settings.list_1.label"
+default = ""
+
+[[setting]]
+key     = "board_2"
+type    = "string"
+label_key = "settings.board_2.label"
+default = ""
+
+[[setting]]
+key     = "list_2"
+type    = "string"
+label_key = "settings.list_2.label"
+default = ""
+
+[[setting]]
+key     = "board_3"
+type    = "string"
+label_key = "settings.board_3.label"
+default = ""
+
+[[setting]]
+key     = "list_3"
+type    = "string"
+label_key = "settings.list_3.label"
+default = ""
+
+[[setting]]
+key     = "board_4"
+type    = "string"
+label_key = "settings.board_4.label"
+default = ""
+
+[[setting]]
+key     = "list_4"
+type    = "string"
+label_key = "settings.list_4.label"
+default = ""
+
+[[setting]]
+key     = "board_5"
+type    = "string"
+label_key = "settings.board_5.label"
+default = ""
+
+[[setting]]
+key     = "list_5"
+type    = "string"
+label_key = "settings.list_5.label"
+default = ""
+
+[[setting]]
+key     = "board_6"
+type    = "string"
+label_key = "settings.board_6.label"
+default = ""
+
+[[setting]]
+key     = "list_6"
+type    = "string"
+label_key = "settings.list_6.label"
+default = ""
+
+[[setting]]
+key     = "board_7"
+type    = "string"
+label_key = "settings.board_7.label"
+default = ""
+
+[[setting]]
+key     = "list_7"
+type    = "string"
+label_key = "settings.list_7.label"
+default = ""
+
+[[setting]]
+key     = "board_8"
+type    = "string"
+label_key = "settings.board_8.label"
+default = ""
+
+[[setting]]
+key     = "list_8"
+type    = "string"
+label_key = "settings.list_8.label"
+default = ""
+
+[[setting]]
+key     = "board_9"
+type    = "string"
+label_key = "settings.board_9.label"
+default = ""
+
+[[setting]]
+key     = "list_9"
+type    = "string"
+label_key = "settings.list_9.label"
+default = ""
+
+[[setting]]
+key     = "board_10"
+type    = "string"
+label_key = "settings.board_10.label"
+default = ""
+
+[[setting]]
+key     = "list_10"
+type    = "string"
+label_key = "settings.list_10.label"
+default = ""
 
 [[setting]]
 key     = "refresh_interval"

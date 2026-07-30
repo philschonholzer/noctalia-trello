@@ -4,89 +4,22 @@
 local boardCache = {} -- Cache board IDs to avoid repeated lookups
 local isFetching = false
 
--- Get board configuration (supports multiple formats)
+-- Get board configuration from board_N / list_N settings (up to 10 boards)
 local function getBoardConfig()
-  -- Format 1: JSON string in board_config (advanced)
-  local boardConfig = noctalia.getConfig("board_config")
-  if boardConfig and type(boardConfig) == "string" and boardConfig ~= "" then
-    noctalia.log("Trello: Attempting to parse board_config JSON")
-    local success, parsed = pcall(function()
-      return noctalia.json.decode(boardConfig)
-    end)
-    
-    if success and parsed and type(parsed) == "table" then
-      noctalia.log("Trello: Using JSON board_config format")
-      local result = {}
-      
-      -- Check if it's an array format (ordered)
-      if #parsed > 0 then
-        -- Array format: [{"board": "Name", "list": "List Name"}, ...]
-        for _, entry in ipairs(parsed) do
-          if entry.board and entry.list then
-            table.insert(result, {
-              name = entry.board,
-              list_name = entry.list
-            })
-          end
-        end
-      else
-        -- Object format (unordered, deprecated but still supported)
-        -- To get consistent ordering, we'll sort alphabetically by board name
-        local boardNames = {}
-        for boardName, _ in pairs(parsed) do
-          table.insert(boardNames, boardName)
-        end
-        table.sort(boardNames)
-        
-        for _, boardName in ipairs(boardNames) do
-          table.insert(result, {
-            name = boardName,
-            list_name = parsed[boardName]
-          })
-        end
-      end
-      
-      noctalia.log("Trello: Configured " .. #result .. " boards from JSON")
-      return result
-    else
-      noctalia.log("Trello: Failed to parse board_config JSON: " .. tostring(boardConfig))
+  local result = {}
+  for i = 1, 10 do
+    local boardName = noctalia.getConfig("board_" .. i)
+    local listName  = noctalia.getConfig("list_"  .. i)
+    if boardName and boardName ~= "" and listName and listName ~= "" then
+      table.insert(result, { name = boardName, list_name = listName })
     end
   end
-  
-  -- Format 2: board_names and list_name (simple format - all boards use same list)
-  local boardNames = noctalia.getConfig("board_names")
-  local listName = noctalia.getConfig("list_name")
-  
-  if boardNames ~= nil then
-    noctalia.log("Trello: board_names type = " .. type(boardNames))
-    if type(boardNames) == "table" then
-      noctalia.log("Trello: board_names has " .. #boardNames .. " entries")
-    end
-  else
-    noctalia.log("Trello: board_names is nil")
+  noctalia.log("Trello: Configured " .. #result .. " boards")
+  if #result == 0 then
+    noctalia.log("Trello: No valid board configuration found")
+    return nil
   end
-  
-  if listName ~= nil then
-    noctalia.log("Trello: list_name = " .. tostring(listName))
-  else
-    noctalia.log("Trello: list_name is nil")
-  end
-  
-  if boardNames and type(boardNames) == "table" and #boardNames > 0 and listName then
-    noctalia.log("Trello: Using board_names + list_name format")
-    local result = {}
-    for _, name in ipairs(boardNames) do
-      table.insert(result, {
-        name = name,
-        list_name = listName
-      })
-    end
-    noctalia.log("Trello: Configured " .. #result .. " boards from board_names")
-    return result
-  end
-  
-  noctalia.log("Trello: No valid board configuration found")
-  return nil
+  return result
 end
 
 -- Initialize and start the service
@@ -259,6 +192,7 @@ local function fetchTasks()
   end
   
   if not init() then
+    noctalia.state.set("loading", false)
     return
   end
   
@@ -271,6 +205,7 @@ local function fetchTasks()
       noctalia.state.set("error", noctalia.tr("panel.error.network"))
       noctalia.state.set("tasks", {})
       isFetching = false
+      noctalia.state.set("loading", false)
       return
     end
     
@@ -282,6 +217,7 @@ local function fetchTasks()
         noctalia.state.set("error", noctalia.tr("panel.error.network"))
         noctalia.state.set("tasks", {})
         isFetching = false
+        noctalia.state.set("loading", false)
         return
       end
       
@@ -307,6 +243,7 @@ local function fetchTasks()
             noctalia.state.set("error", nil)
             noctalia.state.set("lastUpdate", os.time())
             isFetching = false
+            noctalia.state.set("loading", false)
           end
         else
           -- Step 4: Fetch lists for this board
@@ -324,6 +261,7 @@ local function fetchTasks()
                 noctalia.state.set("error", nil)
                 noctalia.state.set("lastUpdate", os.time())
                 isFetching = false
+                noctalia.state.set("loading", false)
               end
               return
             end
@@ -350,6 +288,7 @@ local function fetchTasks()
                 noctalia.state.set("error", nil)
                 noctalia.state.set("lastUpdate", os.time())
                 isFetching = false
+                noctalia.state.set("loading", false)
               end
               return
             end
@@ -382,6 +321,7 @@ local function fetchTasks()
                 noctalia.state.set("error", nil)
                 noctalia.state.set("lastUpdate", os.time())
                 isFetching = false
+                noctalia.state.set("loading", false)
               end
             end)
           end)

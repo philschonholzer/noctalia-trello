@@ -57,6 +57,7 @@ local function render()
   local tasks = noctalia.state.get("tasks") or {}
   local error = noctalia.state.get("error")
   local lastUpdate = noctalia.state.get("lastUpdate")
+  local loading = noctalia.state.get("loading")
   
   -- Build task rows
   local taskRows = {}
@@ -209,7 +210,7 @@ local function render()
       fill = "surface"
     }, taskRows),
     
-    -- Footer with last update time
+    -- Footer with last update time and loading indicator
     ui.row({ 
       gap = 12, 
       align = "center",
@@ -219,11 +220,13 @@ local function render()
       borderWidth = 1,
       fill = "surface_variant/0.3"
     }, {
-      ui.label({ 
-        text = lastUpdate and noctalia.tr("panel.last_update", { time = formatTimeAgo(lastUpdate) }) or "",
-        fontSize = 12,
-        color = "on_surface_variant",
-        flexGrow = 1
+      ui.row({ gap = 4, align = "center", flexGrow = 1 }, {
+        ui.label({ 
+          text = lastUpdate and noctalia.tr("panel.last_update", { time = formatTimeAgo(lastUpdate) }) or "",
+          fontSize = 12,
+          color = "on_surface_variant"
+        }),
+        loading and ui.glyph({ name = "refresh", size = 12, color = "primary" }) or nil,
       }),
       ui.button({ 
         glyph = "refresh",
@@ -242,6 +245,8 @@ end
 function onOpen(context)
   noctalia.log("Trello Panel: onOpen called")
   hoveredTask = nil
+  noctalia.state.set("loading", true)
+  noctalia.state.set("manualRefresh", os.time())
   render()
 end
 
@@ -280,6 +285,10 @@ noctalia.state.watch("error", function(value)
 end)
 
 noctalia.state.watch("lastUpdate", function(value)
+  render()
+end)
+
+noctalia.state.watch("loading", function(value)
   render()
 end)
 

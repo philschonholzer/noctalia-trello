@@ -50,8 +50,10 @@ type = "philip/trello:tasks"
 api_key = "your-api-key-here"
 api_token = "your-token-here"
 
-# Per-board list names with preserved order (Recommended)
-board_config = '[{"board": "Work Projects", "list": "In Progress"}, {"board": "Personal", "list": "In Arbeit"}]'
+board_1 = "Work Projects"
+list_1  = "In Progress"
+board_2 = "Personal"
+list_2  = "In Arbeit"
 
 refresh_interval = 300
 ```
@@ -72,10 +74,11 @@ Configure these in the `[plugin_settings."philip/trello"]` section:
 |---------|------|---------|-------------|
 | `api_key` | string | "" | Your Trello API key |
 | `api_token` | string | "" | Your Trello API token |
-| `board_config` | string | `'[]'` | JSON string with per-board list names. Recommended: `'[{"board":"...","list":"..."}]'` (preserves order). Alternative: `'{"board":"list"}'` (sorted alphabetically) |
-| `board_names` | list | [] | *(Legacy)* Names of boards to monitor (e.g., `["Work", "Personal"]`); requires `list_name` |
-| `list_name` | string | "In Arbeit" | *(Legacy)* Name of the list to show tasks from; used with `board_names` |
+| `board_1` … `board_10` | string | "" | Board name (use exact name from Trello) |
+| `list_1` … `list_10` | string | "" | List name for the corresponding board |
 | `refresh_interval` | int | 300 | Seconds between API refreshes (60-3600) |
+
+Up to 10 boards can be configured. A board slot is skipped if either `board_N` or `list_N` is empty. Boards are fetched in slot order (1 first).
 
 ### Finding Board Names
 
@@ -83,13 +86,18 @@ To find your exact board names:
 
 1. Go to <https://trello.com>
 2. Look at your board titles - use the exact names
-3. Add them to your `board_config` in the config
+3. Enter them as `board_1`, `board_2`, etc. in the config
 
-Example board entries:
+Example:
 
-- `{"board": "Work Projects", "list": "In Progress"}`
-- `{"board": "Personal Tasks", "list": "To Do"}`
-- `{"board": "Team Planning", "list": "In Arbeit"}`
+```toml
+board_1 = "Work Projects"
+list_1  = "In Progress"
+board_2 = "Personal Tasks"
+list_2  = "To Do"
+board_3 = "Team Planning"
+list_3  = "In Arbeit"
+```
 
 ## Usage
 
