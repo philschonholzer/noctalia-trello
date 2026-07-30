@@ -3,6 +3,8 @@
 
 local boardCache = {} -- Cache board IDs to avoid repeated lookups
 local isFetching = false
+local fetchStartedAt = 0 -- os.time() when the current fetch began
+local FETCH_TIMEOUT_SECONDS = 15 -- give up and unlock after this many seconds
 
 -- Get board configuration from board_N / list_N settings (up to 10 boards)
 local function getBoardConfig()
@@ -119,21 +121,29 @@ local function fetchLists(boardId, callback)
   local apiKey = noctalia.getConfig("api_key")
   local apiToken = noctalia.getConfig("api_token")
   
-  local url = "https://api.trello.com/1/boards/" .. boardId .. "/lists?key=" .. 
+  local url = "https://api.trello.com/1/boards/" .. boardId .. "/lists?filter=open&key=" .. 
               noctalia.string.urlEncode(apiKey) .. 
               "&token=" .. noctalia.string.urlEncode(apiToken)
   
+  noctalia.log("Trello: HTTP GET lists for board " .. boardId)
   noctalia.http({
     url = url,
     method = "GET"
   }, function(response)
+    if not response then
+      noctalia.log("Trello: fetchLists boardId=" .. boardId .. " - response is nil (timeout or no callback?)")
+      callback(nil, "No response")
+      return
+    end
     if not response.ok then
+      noctalia.log("Trello: fetchLists boardId=" .. boardId .. " - HTTP " .. tostring(response.status) .. " body=" .. tostring(response.body):sub(1, 200))
       callback(nil, "Failed to fetch lists")
       return
     end
     
     local lists = noctalia.json.decode(response.body)
     if not lists then
+      noctalia.log("Trello: fetchLists boardId=" .. boardId .. " - JSON decode failed, body=" .. tostring(response.body):sub(1, 200))
       callback(nil, "Invalid JSON response")
       return
     end
@@ -185,6 +195,18 @@ local function fetchCards(listId, userId, callback)
 end
 
 -- Main fetch logic
+local function publishTasks(allTasks)
+  noctalia.log("Trello: Publishing " .. #allTasks .. " task(s)")
+  table.sort(allTasks, function(a, b)
+    return a.boardOrder < b.boardOrder
+  end)
+  noctalia.state.set("tasks", allTasks)
+  noctalia.state.set("error", nil)
+  noctalia.state.set("lastUpdate", os.time())
+  isFetching = false
+  noctalia.state.set("loading", false)
+end
+
 local function fetchTasks()
   if isFetching then
     noctalia.log("Trello: Already fetching, skipping")
@@ -197,11 +219,15 @@ local function fetchTasks()
   end
   
   isFetching = true
+  fetchStartedAt = os.time()
+  noctalia.log("Trello: fetchTasks() started")
   local boardConfig = getBoardConfig()
+  noctalia.log("Trello: fetchTasks() boardConfig count=" .. tostring(boardConfig and #boardConfig or 0))
   
   -- Step 1: Fetch current user info
-  fetchCurrentUser(function(user, err)
-    if err then
+  fetchCurrentUser(function(user, userErr)
+    if userErr then
+      noctalia.log("Trello: fetchCurrentUser failed: " .. tostring(userErr))
       noctalia.state.set("error", noctalia.tr("panel.error.network"))
       noctalia.state.set("tasks", {})
       isFetching = false
@@ -210,10 +236,12 @@ local function fetchTasks()
     end
     
     local userId = user.id
+    noctalia.log("Trello: Current user id=" .. tostring(userId))
     
     -- Step 2: Fetch all boards
-    fetchBoards(function(boards, err)
-      if err then
+    fetchBoards(function(boards, boardsErr)
+      if boardsErr then
+        noctalia.log("Trello: fetchBoards failed: " .. tostring(boardsErr))
         noctalia.state.set("error", noctalia.tr("panel.error.network"))
         noctalia.state.set("tasks", {})
         isFetching = false
@@ -221,111 +249,84 @@ local function fetchTasks()
         return
       end
       
-      -- Step 3: Process each configured board
-      local allTasks = {}
-      local remainingBoards = #boardConfig
+      noctalia.log("Trello: Got " .. #boards .. " board(s) from Trello")
       
-      for boardIndex, boardInfo in ipairs(boardConfig) do
+      -- Step 3: Process each configured board sequentially (one at a time)
+      -- to avoid hitting the Noctalia HTTP runtime's concurrency limit.
+      local allTasks = {}
+      
+      local function processBoard(boardIndex)
+        if boardIndex > #boardConfig then
+          -- All boards done
+          publishTasks(allTasks)
+          return
+        end
+        
+        local boardInfo = boardConfig[boardIndex]
         local boardName = boardInfo.name
         local listName = boardInfo.list_name
+        noctalia.log("Trello: [" .. boardIndex .. "/" .. #boardConfig .. "] Looking for board='" .. boardName .. "' list='" .. listName .. "'")
         local boardId = findBoardId(boardName, boards)
         
         if not boardId then
-          noctalia.log("Trello: Board not found - " .. boardName)
-          remainingBoards = remainingBoards - 1
-          
-          if remainingBoards == 0 then
-            -- All boards processed - sort by board order before setting state
-            table.sort(allTasks, function(a, b)
-              return a.boardOrder < b.boardOrder
-            end)
-            noctalia.state.set("tasks", allTasks)
-            noctalia.state.set("error", nil)
-            noctalia.state.set("lastUpdate", os.time())
-            isFetching = false
-            noctalia.state.set("loading", false)
-          end
-        else
-          -- Step 4: Fetch lists for this board
-          fetchLists(boardId, function(lists, err)
-            if err then
-              noctalia.log("Trello: Failed to fetch lists for " .. boardName)
-              remainingBoards = remainingBoards - 1
-              
-              if remainingBoards == 0 then
-                -- All boards processed - sort by board order before setting state
-                table.sort(allTasks, function(a, b)
-                  return a.boardOrder < b.boardOrder
-                end)
-                noctalia.state.set("tasks", allTasks)
-                noctalia.state.set("error", nil)
-                noctalia.state.set("lastUpdate", os.time())
-                isFetching = false
-                noctalia.state.set("loading", false)
-              end
-              return
-            end
-            
-            -- Step 5: Find the target list
-            local targetList = nil
-            for _, list in ipairs(lists) do
-              if list.name == listName then
-                targetList = list
-                break
-              end
-            end
-            
-            if not targetList then
-              noctalia.log("Trello: List '" .. listName .. "' not found on board " .. boardName)
-              remainingBoards = remainingBoards - 1
-              
-              if remainingBoards == 0 then
-                -- All boards processed - sort by board order before setting state
-                table.sort(allTasks, function(a, b)
-                  return a.boardOrder < b.boardOrder
-                end)
-                noctalia.state.set("tasks", allTasks)
-                noctalia.state.set("error", nil)
-                noctalia.state.set("lastUpdate", os.time())
-                isFetching = false
-                noctalia.state.set("loading", false)
-              end
-              return
-            end
-            
-            -- Step 6: Fetch cards from the list (filtered by user)
-            fetchCards(targetList.id, userId, function(cards, err)
-              if err then
-                noctalia.log("Trello: Failed to fetch cards from " .. boardName)
-              else
-                -- Add cards to results with board order
-                for _, card in ipairs(cards) do
-                  table.insert(allTasks, {
-                    name = card.name,
-                    board = boardName,
-                    boardOrder = boardIndex,  -- Track the configured order
-                    url = card.shortUrl or card.url
-                  })
-                end
-              end
-              
-              remainingBoards = remainingBoards - 1
-              
-              -- Check if all boards are processed
-              if remainingBoards == 0 then
-                -- Sort tasks by board order before setting state
-                table.sort(allTasks, function(a, b)
-                  return a.boardOrder < b.boardOrder
-                end)
-                noctalia.state.set("tasks", allTasks)
-                noctalia.state.set("error", nil)
-                noctalia.state.set("lastUpdate", os.time())
-                isFetching = false
-                noctalia.state.set("loading", false)
-              end
-            end)
-          end)
+          local availableNames = {}
+          for _, b in ipairs(boards) do table.insert(availableNames, "'" .. b.name .. "'") end
+          noctalia.log("Trello: [" .. boardIndex .. "] Board '" .. boardName .. "' not found. Available: " .. table.concat(availableNames, ", "))
+          processBoard(boardIndex + 1)
+          return
         end
+        
+        noctalia.log("Trello: [" .. boardIndex .. "] Found board '" .. boardName .. "' id=" .. boardId .. ", fetching lists...")
+        fetchLists(boardId, function(lists, listsErr)
+          if listsErr then
+            noctalia.log("Trello: [" .. boardIndex .. "] Failed to fetch lists for '" .. boardName .. "': " .. tostring(listsErr))
+            processBoard(boardIndex + 1)
+            return
+          end
+          
+          noctalia.log("Trello: [" .. boardIndex .. "] Got " .. #lists .. " list(s) for board '" .. boardName .. "'")
+          
+          local targetList = nil
+          local availableLists = {}
+          for _, list in ipairs(lists) do
+            table.insert(availableLists, "'" .. list.name .. "'")
+            if list.name == listName then
+              targetList = list
+            end
+          end
+          
+          if not targetList then
+            noctalia.log("Trello: [" .. boardIndex .. "] List '" .. listName .. "' not found on board '" .. boardName .. "'. Available: " .. table.concat(availableLists, ", "))
+            processBoard(boardIndex + 1)
+            return
+          end
+          
+          noctalia.log("Trello: [" .. boardIndex .. "] Found list '" .. listName .. "' id=" .. targetList.id .. ", fetching cards...")
+          fetchCards(targetList.id, userId, function(cards, cardsErr)
+            if cardsErr then
+              noctalia.log("Trello: [" .. boardIndex .. "] Failed to fetch cards from '" .. boardName .. "': " .. tostring(cardsErr))
+            else
+              noctalia.log("Trello: [" .. boardIndex .. "] Got " .. #cards .. " card(s) assigned to me from '" .. boardName .. "/" .. listName .. "'")
+              for _, card in ipairs(cards) do
+                noctalia.log("Trello: [" .. boardIndex .. "]   card: '" .. tostring(card.name) .. "'")
+                table.insert(allTasks, {
+                  name = card.name,
+                  board = boardName,
+                  boardOrder = boardIndex,
+                  url = card.shortUrl or card.url
+                })
+              end
+            end
+            processBoard(boardIndex + 1)
+          end)
+        end)
+      end
+      
+      if #boardConfig == 0 then
+        noctalia.log("Trello: No boards in config, publishing empty tasks")
+        publishTasks(allTasks)
+      else
+        processBoard(1)
       end
     end)
   end)
@@ -333,6 +334,14 @@ end
 
 -- Update function called periodically
 function update()
+  if isFetching then
+    local elapsed = os.time() - fetchStartedAt
+    if elapsed >= FETCH_TIMEOUT_SECONDS then
+      noctalia.log("Trello: Fetch timed out after " .. elapsed .. "s (a board's HTTP callback never fired). Resetting.")
+      isFetching = false
+      noctalia.state.set("loading", false)
+    end
+  end
   fetchTasks()
 end
 
@@ -352,8 +361,9 @@ end)
 
 -- Handle configuration changes
 function onConfigChanged()
-  noctalia.log("Trello: Configuration changed, clearing cache")
+  noctalia.log("Trello: Configuration changed, clearing cache and resetting fetch state")
   boardCache = {}
+  isFetching = false
   noctalia.state.set("tasks", {})
   noctalia.state.set("error", nil)
   
