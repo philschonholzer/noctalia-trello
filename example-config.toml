@@ -5,23 +5,29 @@
 [widget.trello]
 type = "philip/trello:tasks"
 
-# Configure the plugin settings
-[plugin_settings."philip/trello"]
-# Get your API credentials from https://trello.com/app-key
-api_key = "your-api-key-here"
-api_token = "your-token-here"
-
-# Configure up to 10 boards with their respective list names
-board_1 = "Work Projects"
-list_1  = "In Progress"
-board_2 = "Personal"
-list_2  = "In Arbeit"
-board_3 = "App-Entwicklung"
-list_3  = "In Arbeit"
-# board_4 = "..."
-# list_4  = "..."
-
 # How often to refresh tasks from Trello (in seconds)
-# Default: 300 (5 minutes)
-# Min: 60, Max: 3600
+# Default: 300 (5 minutes), min: 60, max: 3600
+[plugin_settings."philip/trello"]
 refresh_interval = 300
+
+# --- Credentials ---
+# Set these in ~/.env (not in Noctalia config):
+#
+#   TRELLO_API_KEY=your-api-key-here
+#   TRELLO_TOKEN=your-token-here
+#
+# Get your credentials at https://trello.com/app-key
+
+# --- Board configuration ---
+# Create ~/.config/noctalia/trello.json with the following format:
+#
+# {
+#   "boards": [
+#     { "board": "Work Projects", "list": "In Progress" },
+#     { "board": "Personal",      "list": "In Arbeit"   }
+#   ]
+# }
+#
+# "board" is the exact board name as it appears in Trello.
+# "list"  is the exact list name on that board to pull cards from.
+# Only cards assigned to you are shown.

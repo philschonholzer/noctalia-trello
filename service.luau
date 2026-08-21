@@ -6,19 +6,69 @@ local isFetching = false
 local fetchStartedAt = 0 -- os.time() when the current fetch began
 local FETCH_TIMEOUT_SECONDS = 15 -- give up and unlock after this many seconds
 
--- Get board configuration from board_N / list_N settings (up to 10 boards)
-local function getBoardConfig()
-  local result = {}
-  for i = 1, 10 do
-    local boardName = noctalia.getConfig("board_" .. i)
-    local listName  = noctalia.getConfig("list_"  .. i)
-    if boardName and boardName ~= "" and listName and listName ~= "" then
-      table.insert(result, { name = boardName, list_name = listName })
+local CONFIG_PATH = "~/.config/noctalia/trello.json"
+local ENV_PATH    = "~/.env"
+local configNotified = false -- fire the missing-config notification only once
+
+-- Read a key=value pair from ~/.env
+local function readEnvFile(key)
+  local raw = noctalia.readFile(ENV_PATH)
+  if not raw then return nil end
+  for line in (raw .. "\n"):gmatch("([^\n]*)\n") do
+    -- skip comments and blank lines
+    if not line:match("^%s*#") and line ~= "" then
+      local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+      if k == key then
+        -- strip optional surrounding quotes
+        v = v:match('^"(.*)"$') or v:match("^'(.*)'$") or v
+        return v
+      end
     end
   end
-  noctalia.log("Trello: Configured " .. #result .. " boards")
+  return nil
+end
+
+-- Read board configuration from ~/.config/noctalia/trello.json
+local function loadConfig()
+  if not noctalia.fileExists(CONFIG_PATH) then
+    if not configNotified then
+      configNotified = true
+      noctalia.notifyError(
+        "Trello: config not found",
+        "Create ~/.config/noctalia/trello.json with a \"boards\" array.\n" ..
+        "Also set TRELLO_API_KEY and TRELLO_TOKEN in ~/.env."
+      )
+    end
+    noctalia.log("Trello: config file not found at " .. CONFIG_PATH)
+    return nil
+  end
+
+  local raw = noctalia.readFile(CONFIG_PATH)
+  if not raw then
+    noctalia.log("Trello: failed to read " .. CONFIG_PATH)
+    return nil
+  end
+
+  local cfg, err = noctalia.json.decode(raw)
+  if not cfg then
+    noctalia.log("Trello: failed to parse config JSON: " .. tostring(err))
+    return nil
+  end
+
+  if not cfg.boards or #cfg.boards == 0 then
+    noctalia.log("Trello: no boards defined in config")
+    return nil
+  end
+
+  local result = {}
+  for _, entry in ipairs(cfg.boards) do
+    if entry.board and entry.board ~= "" and entry.list and entry.list ~= "" then
+      table.insert(result, { name = entry.board, list_name = entry.list })
+    end
+  end
+
+  noctalia.log("Trello: loaded " .. #result .. " board(s) from config")
   if #result == 0 then
-    noctalia.log("Trello: No valid board configuration found")
     return nil
   end
   return result
@@ -26,32 +76,32 @@ end
 
 -- Initialize and start the service
 local function init()
-  local apiKey = noctalia.getConfig("api_key")
-  local apiToken = noctalia.getConfig("api_token")
-  local boardConfig = getBoardConfig()
-  
+  local apiKey   = readEnvFile("TRELLO_API_KEY")
+  local apiToken = readEnvFile("TRELLO_TOKEN")
+  local boardConfig = loadConfig()
+
   -- Validate configuration
   if not apiKey or apiKey == "" or not apiToken or apiToken == "" then
     noctalia.state.set("tasks", {})
     noctalia.state.set("error", noctalia.tr("error.no_credentials"))
-    noctalia.log("Trello: API credentials not configured")
+    noctalia.log("Trello: TRELLO_API_KEY or TRELLO_TOKEN not set in environment")
     return false
   end
-  
+
   if not boardConfig or #boardConfig == 0 then
     noctalia.state.set("tasks", {})
     noctalia.state.set("error", noctalia.tr("error.no_boards"))
-    noctalia.log("Trello: No boards configured")
+    noctalia.log("Trello: no boards configured")
     return false
   end
-  
+
   return true
 end
 
 -- Fetch current user info
 local function fetchCurrentUser(callback)
-  local apiKey = noctalia.getConfig("api_key")
-  local apiToken = noctalia.getConfig("api_token")
+  local apiKey   = readEnvFile("TRELLO_API_KEY")
+  local apiToken = readEnvFile("TRELLO_TOKEN")
   
   local url = "https://api.trello.com/1/members/me?key=" .. 
               noctalia.string.urlEncode(apiKey) .. 
@@ -79,8 +129,8 @@ end
 
 -- Fetch all boards for the user
 local function fetchBoards(callback)
-  local apiKey = noctalia.getConfig("api_key")
-  local apiToken = noctalia.getConfig("api_token")
+  local apiKey   = readEnvFile("TRELLO_API_KEY")
+  local apiToken = readEnvFile("TRELLO_TOKEN")
   
   local url = "https://api.trello.com/1/members/me/boards?key=" .. 
               noctalia.string.urlEncode(apiKey) .. 
@@ -118,8 +168,8 @@ end
 
 -- Fetch lists for a board
 local function fetchLists(boardId, callback)
-  local apiKey = noctalia.getConfig("api_key")
-  local apiToken = noctalia.getConfig("api_token")
+  local apiKey   = readEnvFile("TRELLO_API_KEY")
+  local apiToken = readEnvFile("TRELLO_TOKEN")
   
   local url = "https://api.trello.com/1/boards/" .. boardId .. "/lists?filter=open&key=" .. 
               noctalia.string.urlEncode(apiKey) .. 
@@ -154,8 +204,8 @@ end
 
 -- Fetch cards from a list (only cards assigned to the current user)
 local function fetchCards(listId, userId, callback)
-  local apiKey = noctalia.getConfig("api_key")
-  local apiToken = noctalia.getConfig("api_token")
+  local apiKey   = readEnvFile("TRELLO_API_KEY")
+  local apiToken = readEnvFile("TRELLO_TOKEN")
   
   -- Include members information in the response
   local url = "https://api.trello.com/1/lists/" .. listId .. "/cards?members=true&key=" .. 
@@ -221,7 +271,7 @@ local function fetchTasks()
   isFetching = true
   fetchStartedAt = os.time()
   noctalia.log("Trello: fetchTasks() started")
-  local boardConfig = getBoardConfig()
+  local boardConfig = loadConfig()
   noctalia.log("Trello: fetchTasks() boardConfig count=" .. tostring(boardConfig and #boardConfig or 0))
   
   -- Step 1: Fetch current user info
