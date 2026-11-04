@@ -34,12 +34,18 @@ fn default_interval() -> u64 {
     300
 }
 
+/// Legacy Trello API key and token. Without them the app uses the OAuth login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiKey {
+    pub key: String,
+    pub token: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub refresh_interval: Duration,
     pub open_command: Option<String>,
-    pub api_key: String,
-    pub token: String,
+    pub api_key: Option<ApiKey>,
     pub boards: Vec<BoardSpec>,
 }
 
@@ -67,10 +73,16 @@ pub fn load() -> Result<Config, String> {
     let non_empty = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
     let api_key = non_empty(std::env::var("TRELLO_API_KEY").ok()).or(non_empty(raw.auth.api_key));
     let token = non_empty(std::env::var("TRELLO_TOKEN").ok()).or(non_empty(raw.auth.token));
-    let (Some(api_key), Some(token)) = (api_key, token) else {
-        return Err("Set auth.api_key and auth.token in the config, \
-                    or TRELLO_API_KEY and TRELLO_TOKEN in the environment."
-            .into());
+    let api_key = match (api_key, token) {
+        (Some(key), Some(token)) => Some(ApiKey { key, token }),
+        (None, None) => None,
+        _ => {
+            return Err(
+                "Set both auth.api_key and auth.token (or TRELLO_API_KEY and \
+                        TRELLO_TOKEN), or remove them to log in with your browser."
+                    .into(),
+            );
+        }
     };
 
     let boards: Vec<BoardSpec> = raw
@@ -91,7 +103,6 @@ pub fn load() -> Result<Config, String> {
         ),
         open_command: non_empty(raw.open_command),
         api_key,
-        token,
         boards,
     })
 }

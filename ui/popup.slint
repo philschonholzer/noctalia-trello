@@ -6,6 +6,7 @@ export global Palette {
     out property <color> on-surface: #e6e0e9;
     out property <color> on-surface-variant: #cac4d0;
     out property <color> primary: #d0bcff;
+    out property <color> on-primary: #381e72;
     out property <color> error: #f2b8b5;
     out property <color> outline-variant: #49454f;
     out property <color> hover: #ffffff14;
@@ -40,6 +41,35 @@ component IconButton inherits Rectangle {
         source: root.icon;
         size: root.size;
         colorize: root.tint;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component TextButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    height: 40px;
+    border-radius: 20px;
+    background: touch.has-hover ? Palette.primary.brighter(10%) : Palette.primary;
+
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+
+        Text {
+            text: root.text;
+            color: Palette.on-primary;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
     }
 
     touch := TouchArea {
@@ -143,10 +173,13 @@ export component Popup inherits Window {
     in property <string> error;
     in property <bool> loading;
     in property <string> updated;
+    in property <bool> logged-out;
+    in property <bool> logging-in;
 
     callback dismiss();
     callback refresh();
     callback open(url: string);
+    callback login();
 
     title: "Trello Tasks";
     no-frame: true;
@@ -202,7 +235,30 @@ export component Popup inherits Window {
                 }
 
                 // Content
-                if root.error != "": StateMessage {
+                if root.logged-out: VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: center;
+
+                    StateMessage {
+                        icon: @image-url("icons/login-2.svg");
+                        title: "Log in to Trello";
+                        description: root.logging-in ? "Finish logging in in your browser. Click the button again if it didn't open." : root.error;
+                        padding-bottom: 20px;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-bottom: 40px;
+                        TextButton {
+                            text: root.logging-in ? "Open browser again" : "Log in with Trello";
+                            clicked => {
+                                root.login();
+                            }
+                        }
+                    }
+                }
+
+                if !root.logged-out && root.error != "": StateMessage {
                     vertical-stretch: 1;
                     icon: @image-url("icons/alert-circle.svg");
                     icon-color: Palette.error;
@@ -211,14 +267,14 @@ export component Popup inherits Window {
                     description: root.error;
                 }
 
-                if root.error == "" && root.rows.length == 0: StateMessage {
+                if !root.logged-out && root.error == "" && root.rows.length == 0: StateMessage {
                     vertical-stretch: 1;
                     icon: @image-url("icons/checklist.svg");
                     title: root.loading ? "Loading tasks…" : "No tasks in progress";
                     description: root.loading ? "" : "All caught up! No cards in your configured lists.";
                 }
 
-                if root.error == "" && root.rows.length > 0: ScrollView {
+                if !root.logged-out && root.error == "" && root.rows.length > 0: ScrollView {
                     vertical-stretch: 1;
 
                     VerticalLayout {

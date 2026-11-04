@@ -2,7 +2,7 @@
 
 A small status bar app for Linux and macOS that shows the Trello cards assigned to you in the lists you choose.
 
-- **Tray icon** with the task count (purple: tasks, grey: none, red: error). Left-click toggles the popup. Right-click opens a menu with Show tasks, Refresh and Quit.
+- **Tray icon** with the task count (purple: tasks, grey: none, red: error). Left-click toggles the popup. Right-click opens a menu with Show tasks, Refresh, Log in or Log out, and Quit.
 - **Popup** lists tasks grouped by board. Click a task to open it. The footer shows when the list was last updated and has a refresh button. Esc, the × button or clicking elsewhere closes it.
 - **Light:** about 6 MB of private memory while idle. While the popup is open, its window buffers add roughly 3 MB at 1× scaling or 11 MB at 2×. The popup window is destroyed when it closes, which frees those buffers.
 - **Two API calls per refresh:** all of your open cards in one request, plus a board and list lookup that is cached between refreshes.
@@ -17,18 +17,22 @@ Copy `config.example.toml` to `~/.config/trello-tray/config.toml` (on macOS too)
 refresh_interval = 300          # seconds, 60–3600
 # open_command = "webapp-trello" # URL is appended; default: webapp-trello > xdg-open/open
 
-[auth]                          # or TRELLO_API_KEY / TRELLO_TOKEN env vars
-api_key = "..."
-token = "..."
-
 [[boards]]
 board = "Work Projects"
 list = "In Progress"
 ```
 
-Get the API key and token at <https://trello.com/app-key>. Names are case-sensitive. Leading emoji and symbols are ignored, so `list = "In Arbeit"` also matches "⚙️ In Arbeit"; an exact match is preferred. A list that can't be found is reported on stderr and skipped.
+Names are case-sensitive. Leading emoji and symbols are ignored, so `list = "In Arbeit"` also matches "⚙️ In Arbeit"; an exact match is preferred. A list that can't be found is reported on stderr and skipped.
 
 The config is re-read on every refresh, so you don't need to restart after editing it.
+
+### Logging in
+
+Click **Log in with Trello** in the popup, choose **Log in…** in the tray menu, or run `trello-tray --login`. Your browser opens Trello's OAuth 2.0 consent page. After you allow access, Trello redirects to `http://localhost:47821/callback`, where the app picks up the login. It only asks for read access to your boards and profile.
+
+The app stores the login in the system keyring: Secret Service on Linux (GNOME Keyring, KWallet, KeePassXC) and the Keychain on macOS. It refreshes the access token on its own. If you don't use the app for 90 days, the login expires and you need to log in again. **Log out** in the tray menu or `trello-tray --logout` removes it.
+
+To use a classic API key instead, set `api_key` and `token` under `[auth]` in the config, or set the `TRELLO_API_KEY` and `TRELLO_TOKEN` environment variables. They replace the browser login.
 
 ## Development
 
@@ -46,6 +50,7 @@ src/
   app.rs        UI-thread state, actions, popup lifecycle
   fetcher.rs    background refresh thread
   trello.rs     Trello API client
+  auth.rs       OAuth 2.0 login and keyring storage
   config.rs     config loading
   icon.rs       tray icon rendering
   tray/         linux.rs (ksni) and macos.rs (tray-icon)
@@ -89,8 +94,6 @@ imports = [ inputs.trello-tray.homeManagerModules.default ];
 
 programs.trello-tray = {
   enable = true;
-  # File with TRELLO_API_KEY=... and TRELLO_TOKEN=... lines (keeps secrets out of the Nix store).
-  environmentFile = "/run/agenix/trello-tray";
   settings = {
     refresh_interval = 300;
     open_command = "firefox --new-window";
@@ -102,7 +105,7 @@ programs.trello-tray = {
 };
 ```
 
-`settings` maps one to one onto `config.toml`. `programs.trello-tray.autostart = false` skips the service, and `package` overrides the package. Setting `settings.auth.api_key` and `settings.auth.token` works too, but puts them in the world-readable Nix store.
+`settings` maps one to one onto `config.toml`. `programs.trello-tray.autostart = false` skips the service, and `package` overrides the package. Log in once with the tray menu or `trello-tray --login`. To use an API key instead, point `environmentFile` at a file with `TRELLO_API_KEY=...` and `TRELLO_TOKEN=...` lines, which keeps them out of the Nix store. `settings.auth` works too, but puts them in the world-readable Nix store.
 
 ## License
 

@@ -5,10 +5,12 @@ use ksni::menu::StandardItem;
 use ksni::{Category, Icon, MenuItem, ToolTip};
 
 use crate::app::{Action, dispatch};
+use crate::auth::Account;
 use crate::icon::{self, TrayState};
 
 struct Sni {
     state: TrayState,
+    account: Account,
 }
 
 impl ksni::Tray for Sni {
@@ -54,7 +56,26 @@ impl ksni::Tray for Sni {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        vec![
+        let account: Option<MenuItem<Self>> = match self.account {
+            Account::LoggedOut => Some(
+                StandardItem {
+                    label: "Log in…".into(),
+                    activate: Box::new(|_| dispatch(Action::Login)),
+                    ..Default::default()
+                }
+                .into(),
+            ),
+            Account::LoggedIn => Some(
+                StandardItem {
+                    label: "Log out".into(),
+                    activate: Box::new(|_| dispatch(Action::Logout)),
+                    ..Default::default()
+                }
+                .into(),
+            ),
+            Account::ApiKey | Account::Unknown => None,
+        };
+        let mut items = vec![
             StandardItem {
                 label: "Show tasks".into(),
                 activate: Box::new(|_| dispatch(Action::Toggle)),
@@ -67,14 +88,18 @@ impl ksni::Tray for Sni {
                 ..Default::default()
             }
             .into(),
-            MenuItem::Separator,
+        ];
+        items.extend(account);
+        items.push(MenuItem::Separator);
+        items.push(
             StandardItem {
                 label: "Quit".into(),
                 activate: Box::new(|_| dispatch(Action::Quit)),
                 ..Default::default()
             }
             .into(),
-        ]
+        );
+        items
     }
 }
 
@@ -85,15 +110,23 @@ pub struct Tray {
 impl Tray {
     pub fn new(state: TrayState) -> Result<Self, String> {
         // Don't fail when no status bar is running yet; the icon appears once one starts.
-        let handle = Sni { state }
-            .assume_sni_available(true)
-            .spawn()
-            .map_err(|e| format!("cannot register tray icon: {e}"))?;
+        let handle = Sni {
+            state,
+            account: Account::Unknown,
+        }
+        .assume_sni_available(true)
+        .spawn()
+        .map_err(|e| format!("cannot register tray icon: {e}"))?;
         Ok(Self { handle })
     }
 
     pub fn set_state(&self, state: TrayState) {
         self.handle.update(|t| t.state = state);
+    }
+
+    /// Shows "Log in…" or "Log out" in the menu.
+    pub fn set_account(&self, account: Account) {
+        self.handle.update(|t| t.account = account);
     }
 
     /// Physical position (x, y, width, height) of the icon, if the platform reports it.

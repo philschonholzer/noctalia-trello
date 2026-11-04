@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::process::Command;
+use std::process;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime};
@@ -7,7 +7,8 @@ use std::time::{Duration, Instant, SystemTime};
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
-use crate::fetcher::{self, Event};
+use crate::auth::{self, Account};
+use crate::fetcher::{self, Command, Event};
 use crate::icon::TrayState;
 use crate::tray::Tray;
 use crate::trello::Task;
@@ -23,6 +24,9 @@ pub enum Action {
     FocusLost,
     Refresh,
     Open(String),
+    Login,
+    LoginFinished(Result<(), String>),
+    Logout,
     Tick,
     Quit,
     Fetch(Event),
@@ -60,6 +64,8 @@ pub fn start() {
         last_update: None,
         loading: true,
         open_command: None,
+        account: Account::Unknown,
+        login_url: None,
         refresh,
         tray,
         popup: None,
@@ -78,7 +84,10 @@ struct App {
     last_update: Option<SystemTime>,
     loading: bool,
     open_command: Option<String>,
-    refresh: Sender<()>,
+    account: Account,
+    /// Authorization page of the browser login in progress.
+    login_url: Option<String>,
+    refresh: Sender<Command>,
     tray: Tray,
     popup: Option<OpenPopup>,
     hidden_at: Option<Instant>,
@@ -102,11 +111,23 @@ impl App {
                 self.hidden_at = Some(Instant::now());
             }
             Action::Refresh => {
-                let _ = self.refresh.send(());
+                let _ = self.refresh.send(Command::Refresh);
             }
             Action::Open(url) => {
                 open_url(self.open_command.as_deref(), &url);
                 self.hide();
+            }
+            Action::Login => self.login(),
+            Action::LoginFinished(result) => {
+                self.login_url = None;
+                if let Err(e) = result {
+                    eprintln!("trello-tray: {e}");
+                    self.error = Some(e);
+                }
+                self.sync_status();
+            }
+            Action::Logout => {
+                let _ = self.refresh.send(Command::Logout);
             }
             Action::Tick => self.sync_status(),
             Action::Quit => {
@@ -120,9 +141,14 @@ impl App {
             Action::Fetch(Event::Finished {
                 result,
                 open_command,
+                account,
             }) => {
                 self.loading = false;
                 self.open_command = open_command;
+                if account != self.account {
+                    self.account = account;
+                    self.tray.set_account(account);
+                }
                 match result {
                     Ok(tasks) => {
                         self.tasks = tasks;
@@ -155,6 +181,7 @@ impl App {
         ui.on_dismiss(|| dispatch(Action::Hide));
         ui.on_refresh(|| dispatch(Action::Refresh));
         ui.on_open(|url| dispatch(Action::Open(url.into())));
+        ui.on_login(|| dispatch(Action::Login));
 
         let focused = Rc::new(RefCell::new(false));
         ui.window().on_winit_window_event(move |_, event| {
@@ -192,7 +219,43 @@ impl App {
             return;
         }
         ui.window().with_winit_window(|w| w.focus_window());
-        let _ = self.refresh.send(());
+        let _ = self.refresh.send(Command::Refresh);
+    }
+
+    /// Opens the Trello authorization page; a background thread waits for the redirect.
+    fn login(&mut self) {
+        if let Some(url) = &self.login_url {
+            open_in_browser(url);
+            return;
+        }
+        let login = match auth::Login::start() {
+            Ok(login) => login,
+            Err(e) => {
+                eprintln!("trello-tray: {e}");
+                self.error = Some(e);
+                self.sync_status();
+                return;
+            }
+        };
+        open_in_browser(login.url());
+        self.login_url = Some(login.url().to_owned());
+        self.sync_status();
+
+        let refresh = self.refresh.clone();
+        let spawned = std::thread::Builder::new()
+            .name("login".into())
+            .spawn(move || {
+                let result = login.finish().and_then(|tokens| auth::save(&tokens));
+                if result.is_ok() {
+                    let _ = refresh.send(Command::Reload);
+                }
+                dispatch(Action::LoginFinished(result));
+            });
+        if let Err(e) = spawned {
+            self.login_url = None;
+            self.error = Some(format!("Cannot start login: {e}"));
+            self.sync_status();
+        }
     }
 
     /// Drops the window entirely so the app idles with minimal memory.
@@ -236,6 +299,8 @@ impl App {
         let Some(popup) = &self.popup else { return };
         let ui = &popup.ui;
         ui.set_error(self.error.clone().unwrap_or_default().into());
+        ui.set_logged_out(self.account == Account::LoggedOut);
+        ui.set_logging_in(self.login_url.is_some());
         ui.set_loading(self.loading);
         ui.set_updated(
             self.last_update
@@ -262,20 +327,30 @@ fn in_path(program: &str) -> bool {
         .is_some_and(|paths| std::env::split_paths(&paths).any(|p| p.join(program).is_file()))
 }
 
+const SYSTEM_OPENER: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "xdg-open"
+};
+
 fn open_url(open_command: Option<&str>, url: &str) {
-    let fallback = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
     let command = match open_command {
         Some(c) => c,
         None if in_path("webapp-trello") => "webapp-trello",
-        None => fallback,
+        None => SYSTEM_OPENER,
     };
+    run_with_url(command, url);
+}
+
+/// Opens `url` in the default browser, ignoring `open_command`.
+pub fn open_in_browser(url: &str) {
+    run_with_url(SYSTEM_OPENER, url);
+}
+
+fn run_with_url(command: &str, url: &str) {
     let mut parts = command.split_whitespace();
     let Some(program) = parts.next() else { return };
-    match Command::new(program).args(parts).arg(url).spawn() {
+    match process::Command::new(program).args(parts).arg(url).spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());
         }

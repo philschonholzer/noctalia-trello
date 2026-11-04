@@ -8,11 +8,14 @@ refresh_interval = 300
 # Default: `webapp-trello` if installed, else `xdg-open` (Linux) or `open` (macOS).
 # open_command = "firefox --new-window"
 
-# Get both at https://trello.com/app-key.
-# TRELLO_API_KEY and TRELLO_TOKEN environment variables take precedence.
-[auth]
-api_key = "your-api-key"
-token = "your-token"
+# Log in with your browser from the tray menu or with `trello-tray --login`.
+# The login is stored in the system keyring (Secret Service / macOS Keychain).
+#
+# Alternatively, set a Trello API key and token here, or in the TRELLO_API_KEY and
+# TRELLO_TOKEN environment variables (which take precedence). They replace the login.
+# [auth]
+# api_key = "your-api-key"
+# token = "your-token"
 
 # Cards assigned to you in these lists are shown, in this order.
 # Names are case-sensitive; leading emoji are ignored ("In Arbeit" matches "⚙️ In Arbeit").

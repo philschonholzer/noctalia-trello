@@ -84,8 +84,9 @@ in
       description = ''
         Contents of `config.toml`. See `config.example.toml` in the repository.
 
+        Without `auth` or {option}`environmentFile`, log in from the tray menu or
+        with `trello-tray --login`; the login is kept in the system keyring.
         Anything put in `auth` ends up in the world-readable Nix store.
-        Prefer {option}`environmentFile` for the API key and token.
       '';
     };
 
@@ -94,9 +95,9 @@ in
       default = null;
       example = "/run/agenix/trello-tray";
       description = ''
-        Path to a file with `TRELLO_API_KEY=...` and `TRELLO_TOKEN=...` lines,
-        read at service start. Keeps the credentials out of the Nix store.
-        Get them at <https://trello.com/app-key>.
+        Optional. Path to a file with `TRELLO_API_KEY=...` and `TRELLO_TOKEN=...`
+        lines, read at service start, to use an API key instead of the browser
+        login. Keeps the credentials out of the Nix store.
       '';
     };
 
@@ -115,10 +116,6 @@ in
       {
         assertion = settings.boards != [ ];
         message = "programs.trello-tray.settings.boards needs at least one entry.";
-      }
-      {
-        assertion = cfg.environmentFile != null || (settings.auth.api_key or "") != "";
-        message = "programs.trello-tray needs credentials: set environmentFile or settings.auth.";
       }
     ];
 
