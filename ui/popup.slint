@@ -1,0 +1,301 @@
+import { ScrollView } from "std-widgets.slint";
+
+export global Palette {
+    out property <color> surface: #141218;
+    out property <color> surface-variant: #49454f;
+    out property <color> on-surface: #e6e0e9;
+    out property <color> on-surface-variant: #cac4d0;
+    out property <color> primary: #d0bcff;
+    out property <color> error: #f2b8b5;
+    out property <color> outline-variant: #49454f;
+    out property <color> hover: #ffffff14;
+}
+
+export struct Row {
+    header: bool,
+    text: string,
+    url: string,
+}
+
+component Glyph inherits Image {
+    in property <length> size: 20px;
+    width: self.size;
+    height: self.size;
+    colorize: Palette.on-surface-variant;
+    image-rendering: smooth;
+}
+
+component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 18px;
+    in property <color> tint: Palette.on-surface-variant;
+    callback clicked();
+
+    width: self.size + 12px;
+    height: self.width;
+    border-radius: 6px;
+    background: touch.has-hover ? Palette.hover : transparent;
+
+    Glyph {
+        source: root.icon;
+        size: root.size;
+        colorize: root.tint;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component StateMessage inherits VerticalLayout {
+    in property <image> icon;
+    in property <color> icon-color: Palette.on-surface-variant;
+    in property <string> title;
+    in property <color> title-color: Palette.on-surface;
+    in property <string> description;
+
+    alignment: center;
+    spacing: 12px;
+    padding: 40px;
+
+    HorizontalLayout {
+        alignment: center;
+        Glyph {
+            source: root.icon;
+            size: 48px;
+            colorize: root.icon-color;
+        }
+    }
+
+    Text {
+        text: root.title;
+        color: root.title-color;
+        font-size: 16px;
+        font-weight: 700;
+        horizontal-alignment: center;
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            text: root.description;
+            color: Palette.on-surface-variant;
+            font-size: 13px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            max-width: 300px;
+        }
+    }
+}
+
+component TaskRow inherits Rectangle {
+    in property <string> name;
+    callback open();
+
+    border-radius: 6px;
+    background: touch.has-hover ? Palette.hover : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.open();
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        padding-left: 4px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        alignment: stretch;
+
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                source: @image-url("icons/checkbox.svg");
+            }
+        }
+
+        Text {
+            text: root.name;
+            color: Palette.on-surface;
+            font-size: 14px;
+            font-weight: 500;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        IconButton {
+            icon: @image-url("icons/external-link.svg");
+            clicked => {
+                root.open();
+            }
+        }
+    }
+}
+
+export component Popup inherits Window {
+    in property <[Row]> rows;
+    in property <string> error;
+    in property <bool> loading;
+    in property <string> updated;
+
+    callback dismiss();
+    callback refresh();
+    callback open(url: string);
+
+    title: "Trello Tasks";
+    no-frame: true;
+    always-on-top: true;
+    width: 600px;
+    height: 600px;
+    background: Palette.surface;
+    default-font-size: 14px;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            border-width: 1px;
+            border-color: Palette.outline-variant;
+
+            VerticalLayout {
+                padding: 1px;
+
+                // Header
+                HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 16px;
+                    spacing: 12px;
+
+                    Text {
+                        text: "Trello Tasks";
+                        color: Palette.on-surface;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    IconButton {
+                        icon: @image-url("icons/x.svg");
+                        clicked => {
+                            root.dismiss();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.outline-variant;
+                }
+
+                // Content
+                if root.error != "": StateMessage {
+                    vertical-stretch: 1;
+                    icon: @image-url("icons/alert-circle.svg");
+                    icon-color: Palette.error;
+                    title: "Failed to load tasks";
+                    title-color: Palette.error;
+                    description: root.error;
+                }
+
+                if root.error == "" && root.rows.length == 0: StateMessage {
+                    vertical-stretch: 1;
+                    icon: @image-url("icons/checklist.svg");
+                    title: root.loading ? "Loading tasks…" : "No tasks in progress";
+                    description: root.loading ? "" : "All caught up! No cards in your configured lists.";
+                }
+
+                if root.error == "" && root.rows.length > 0: ScrollView {
+                    vertical-stretch: 1;
+
+                    VerticalLayout {
+                        padding-top: 4px;
+                        padding-bottom: 8px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        alignment: start;
+
+                        for row[index] in root.rows: VerticalLayout {
+                            if row.header: VerticalLayout {
+                                padding-top: index == 0 ? 8px : 16px;
+                                padding-bottom: 4px;
+                                Text {
+                                    text: row.text;
+                                    color: Palette.on-surface-variant;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                }
+                            }
+
+                            if !row.header: TaskRow {
+                                name: row.text;
+                                open => {
+                                    root.open(row.url);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.outline-variant;
+                }
+
+                // Footer
+                Rectangle {
+                    background: Palette.surface-variant.with-alpha(0.3);
+
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 8px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        spacing: 4px;
+
+                        Text {
+                            text: root.updated;
+                            color: Palette.on-surface-variant;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+
+                        if root.loading: VerticalLayout {
+                            alignment: center;
+                            Glyph {
+                                source: @image-url("icons/refresh.svg");
+                                size: 12px;
+                                colorize: Palette.primary;
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        IconButton {
+                            icon: @image-url("icons/refresh.svg");
+                            size: 16px;
+                            clicked => {
+                                root.refresh();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

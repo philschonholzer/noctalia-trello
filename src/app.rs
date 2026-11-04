@@ -1,0 +1,284 @@
+use std::cell::RefCell;
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant, SystemTime};
+
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+
+use crate::fetcher::{self, Event};
+use crate::icon::TrayState;
+use crate::tray::Tray;
+use crate::trello::Task;
+use crate::{Popup, Row};
+
+/// A tray click right after the popup closed through focus loss is the same
+/// click that caused the focus loss, so it shouldn't reopen the popup.
+const REOPEN_GUARD: Duration = Duration::from_millis(300);
+
+pub enum Action {
+    Toggle,
+    Hide,
+    FocusLost,
+    Refresh,
+    Open(String),
+    Tick,
+    Quit,
+    Fetch(Event),
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Runs `action` on the UI thread. Safe to call from any thread.
+pub fn dispatch(action: Action) {
+    let _ = slint::invoke_from_event_loop(move || {
+        APP.with_borrow_mut(|app| {
+            if let Some(app) = app {
+                app.handle(action);
+            }
+        })
+    });
+}
+
+/// Creates the app on the UI thread. Call from inside the running event loop.
+pub fn start() {
+    let tray = match Tray::new(TrayState::Loading) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("trello-tray: {e}");
+            let _ = slint::quit_event_loop();
+            return;
+        }
+    };
+    let refresh = fetcher::spawn(|event| dispatch(Action::Fetch(event)));
+    APP.set(Some(App {
+        tasks: Vec::new(),
+        error: None,
+        last_update: None,
+        loading: true,
+        open_command: None,
+        refresh,
+        tray,
+        popup: None,
+        hidden_at: None,
+    }));
+}
+
+struct OpenPopup {
+    ui: Popup,
+    _tick: Timer,
+}
+
+struct App {
+    tasks: Vec<Task>,
+    error: Option<String>,
+    last_update: Option<SystemTime>,
+    loading: bool,
+    open_command: Option<String>,
+    refresh: Sender<()>,
+    tray: Tray,
+    popup: Option<OpenPopup>,
+    hidden_at: Option<Instant>,
+}
+
+impl App {
+    fn handle(&mut self, action: Action) {
+        match action {
+            Action::Toggle => {
+                if self.popup.is_some() {
+                    self.hide();
+                } else if self.hidden_at.is_some_and(|t| t.elapsed() < REOPEN_GUARD) {
+                    self.hidden_at = None;
+                } else {
+                    self.show();
+                }
+            }
+            Action::Hide => self.hide(),
+            Action::FocusLost => {
+                self.hide();
+                self.hidden_at = Some(Instant::now());
+            }
+            Action::Refresh => {
+                let _ = self.refresh.send(());
+            }
+            Action::Open(url) => {
+                open_url(self.open_command.as_deref(), &url);
+                self.hide();
+            }
+            Action::Tick => self.sync_status(),
+            Action::Quit => {
+                self.hide();
+                let _ = slint::quit_event_loop();
+            }
+            Action::Fetch(Event::Started) => {
+                self.loading = true;
+                self.sync_status();
+            }
+            Action::Fetch(Event::Finished {
+                result,
+                open_command,
+            }) => {
+                self.loading = false;
+                self.open_command = open_command;
+                match result {
+                    Ok(tasks) => {
+                        self.tasks = tasks;
+                        self.error = None;
+                        self.last_update = Some(SystemTime::now());
+                    }
+                    Err(e) => {
+                        self.tasks.clear();
+                        self.error = Some(e);
+                    }
+                }
+                self.tray.set_state(match &self.error {
+                    Some(e) => TrayState::Error(e.clone()),
+                    None => TrayState::Tasks(self.tasks.len()),
+                });
+                self.sync_rows();
+                self.sync_status();
+            }
+        }
+    }
+
+    fn show(&mut self) {
+        let ui = match Popup::new() {
+            Ok(ui) => ui,
+            Err(e) => {
+                eprintln!("trello-tray: cannot create popup: {e}");
+                return;
+            }
+        };
+        ui.on_dismiss(|| dispatch(Action::Hide));
+        ui.on_refresh(|| dispatch(Action::Refresh));
+        ui.on_open(|url| dispatch(Action::Open(url.into())));
+
+        let focused = Rc::new(RefCell::new(false));
+        ui.window().on_winit_window_event(move |_, event| {
+            if let WindowEvent::Focused(now) = event {
+                if *now {
+                    *focused.borrow_mut() = true;
+                } else if *focused.borrow() {
+                    dispatch(Action::FocusLost);
+                }
+            }
+            EventResult::Propagate
+        });
+
+        if let Some((x, y, w, h)) = self.tray.anchor() {
+            let width = (600.0 * ui.window().scale_factor()) as i32;
+            ui.window().set_position(slint::PhysicalPosition::new(
+                (x + w as i32 / 2 - width / 2).max(0),
+                y + h as i32 + 4,
+            ));
+        }
+
+        let tick = Timer::default();
+        tick.start(TimerMode::Repeated, Duration::from_secs(1), || {
+            dispatch(Action::Tick)
+        });
+
+        self.popup = Some(OpenPopup { ui, _tick: tick });
+        self.sync_rows();
+        self.sync_status();
+
+        let ui = &self.popup.as_ref().unwrap().ui;
+        if let Err(e) = ui.show() {
+            eprintln!("trello-tray: cannot show popup: {e}");
+            self.popup = None;
+            return;
+        }
+        ui.window().with_winit_window(|w| w.focus_window());
+        let _ = self.refresh.send(());
+    }
+
+    /// Drops the window entirely so the app idles with minimal memory.
+    fn hide(&mut self) {
+        if let Some(popup) = self.popup.take() {
+            let _ = popup.ui.hide();
+            drop(popup);
+            // Hand the freed window buffers back to the OS instead of keeping them in the heap.
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            unsafe {
+                libc::malloc_trim(0);
+            }
+        }
+    }
+
+    fn sync_rows(&self) {
+        let Some(popup) = &self.popup else { return };
+        let mut rows: Vec<Row> = Vec::new();
+        let mut boards: Vec<&str> = Vec::new();
+        for task in &self.tasks {
+            if !boards.contains(&task.board.as_str()) {
+                boards.push(&task.board);
+            }
+        }
+        for board in boards {
+            rows.push(Row {
+                header: true,
+                text: board.into(),
+                url: Default::default(),
+            });
+            rows.extend(self.tasks.iter().filter(|t| t.board == board).map(|t| Row {
+                header: false,
+                text: t.name.as_str().into(),
+                url: t.url.as_str().into(),
+            }));
+        }
+        popup.ui.set_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    fn sync_status(&self) {
+        let Some(popup) = &self.popup else { return };
+        let ui = &popup.ui;
+        ui.set_error(self.error.clone().unwrap_or_default().into());
+        ui.set_loading(self.loading);
+        ui.set_updated(
+            self.last_update
+                .map(|t| format!("Updated {}", time_ago(t)))
+                .unwrap_or_default()
+                .into(),
+        );
+    }
+}
+
+fn time_ago(t: SystemTime) -> String {
+    let secs = t.elapsed().map(|d| d.as_secs()).unwrap_or(0);
+    match secs {
+        0..10 => "just now".into(),
+        10..60 => format!("{secs}s ago"),
+        60..3600 => format!("{}m ago", secs / 60),
+        3600..86400 => format!("{}h ago", secs / 3600),
+        _ => format!("{}d ago", secs / 86400),
+    }
+}
+
+fn in_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|paths| std::env::split_paths(&paths).any(|p| p.join(program).is_file()))
+}
+
+fn open_url(open_command: Option<&str>, url: &str) {
+    let fallback = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let command = match open_command {
+        Some(c) => c,
+        None if in_path("webapp-trello") => "webapp-trello",
+        None => fallback,
+    };
+    let mut parts = command.split_whitespace();
+    let Some(program) = parts.next() else { return };
+    match Command::new(program).args(parts).arg(url).spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || child.wait());
+        }
+        Err(e) => eprintln!("trello-tray: cannot run '{command}': {e}"),
+    }
+}
