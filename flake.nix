@@ -50,6 +50,8 @@
         };
       });
 
+      homeManagerModules.default = import ./nix/home-manager-module.nix self;
+
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages =

@@ -75,6 +75,35 @@ make install-app       # /Applications/Trello Tray.app + LaunchAgent
 
 The app runs only in the menu bar, with no Dock icon.
 
+**Nix / home-manager**
+
+The flake exports a home-manager module that installs the package, writes `config.toml` from Nix and starts the app with your graphical session (systemd user service on Linux, LaunchAgent on macOS).
+
+```nix
+# flake.nix
+inputs.trello-tray.url = "github:philschonholzer/noctalia-trello";
+inputs.trello-tray.inputs.nixpkgs.follows = "nixpkgs";
+
+# home-manager configuration
+imports = [ inputs.trello-tray.homeManagerModules.default ];
+
+programs.trello-tray = {
+  enable = true;
+  # File with TRELLO_API_KEY=... and TRELLO_TOKEN=... lines (keeps secrets out of the Nix store).
+  environmentFile = "/run/agenix/trello-tray";
+  settings = {
+    refresh_interval = 300;
+    open_command = "firefox --new-window";
+    boards = [
+      { board = "Work Projects"; list = "In Progress"; }
+      { board = "Personal"; list = "In Arbeit"; }
+    ];
+  };
+};
+```
+
+`settings` maps one to one onto `config.toml`. `programs.trello-tray.autostart = false` skips the service, and `package` overrides the package. Setting `settings.auth.api_key` and `settings.auth.token` works too, but puts them in the world-readable Nix store.
+
 ## License
 
 MIT
