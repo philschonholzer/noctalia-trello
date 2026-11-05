@@ -1,6 +1,7 @@
 //! Trello OAuth 2.0 login (authorization code with PKCE, public client) and
 //! token storage in the system keyring (Secret Service on Linux, Keychain on macOS).
 
+use crate::i18n::tr;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
@@ -85,7 +86,13 @@ fn entry() -> Result<keyring_core::Entry, String> {
 }
 
 fn keyring_error(e: keyring_core::Error) -> String {
-    format!("Cannot access the system keyring: {e}")
+    format!(
+        "{} {e}",
+        tr(
+            "Cannot access the system keyring:",
+            "Kein Zugriff auf den System-Schlüsselbund:"
+        )
+    )
 }
 
 /// Stored tokens, or `None` when not logged in.
@@ -142,17 +149,30 @@ fn request_tokens(
         .http_status_as_error(false)
         .build()
         .send_json(&body)
-        .map_err(|e| Error::Other(format!("Network error: {e}")))?;
+        .map_err(|e| Error::Other(format!("{} {e}", tr("Network error:", "Netzwerkfehler:"))))?;
     let status = res.status();
     if status.is_success() {
-        let t: TokenResponse = res
-            .body_mut()
-            .read_json()
-            .map_err(|e| Error::Other(format!("Unexpected response from Trello login: {e}")))?;
+        let t: TokenResponse = res.body_mut().read_json().map_err(|e| {
+            Error::Other(format!(
+                "{} {e}",
+                tr(
+                    "Unexpected response from Trello login:",
+                    "Unerwartete Antwort der Trello-Anmeldung:"
+                )
+            ))
+        })?;
         let refresh_token = t
             .refresh_token
             .or_else(|| previous_refresh_token.map(String::from))
-            .ok_or_else(|| Error::Other("Trello login returned no refresh token".into()))?;
+            .ok_or_else(|| {
+                Error::Other(
+                    tr(
+                        "Trello login returned no refresh token",
+                        "Trello-Anmeldung lieferte kein Refresh-Token",
+                    )
+                    .into(),
+                )
+            })?;
         return Ok(Tokens {
             access_token: t.access_token,
             refresh_token,
@@ -166,7 +186,7 @@ fn request_tokens(
     if status.is_client_error() && status.as_u16() != 429 {
         Err(Error::Auth(message))
     } else {
-        Err(Error::Other(format!("Trello login failed: {message}")))
+        Err(Error::Other(format!("{} {message}", login_failed())))
     }
 }
 
@@ -178,7 +198,13 @@ pub fn refresh(agent: &ureq::Agent, tokens: &Tokens) -> Result<Tokens, Error> {
         "refresh_token": tokens.refresh_token,
     });
     request_tokens(agent, body, Some(&tokens.refresh_token)).map_err(|e| match e {
-        Error::Auth(_) => Error::Auth("Your Trello login has expired. Log in again.".into()),
+        Error::Auth(_) => Error::Auth(
+            tr(
+                "Your Trello login has expired. Log in again.",
+                "Deine Trello-Anmeldung ist abgelaufen. Melde dich erneut an.",
+            )
+            .into(),
+        ),
         e => e,
     })
 }
@@ -195,7 +221,15 @@ pub struct Login {
 
 impl Login {
     pub fn start() -> Result<Self, String> {
-        let bind_error = |e| format!("Cannot listen on port {PORT} for the Trello login: {e}");
+        let bind_error = |e| {
+            format!(
+                "{} {PORT}: {e}",
+                tr(
+                    "Cannot listen for the Trello login on port",
+                    "Trello-Anmeldung kann nicht auf Port lauschen:"
+                )
+            )
+        };
         let mut listeners = vec![TcpListener::bind(("127.0.0.1", PORT)).map_err(bind_error)?];
         // Browsers may resolve localhost to ::1 first.
         if let Ok(l) = TcpListener::bind(("::1", PORT)) {
@@ -250,12 +284,16 @@ impl Login {
                 "code_verifier": self.verifier,
             });
             request_tokens(&crate::trello::agent(), body, None).map_err(|e| match e {
-                Error::Auth(m) => format!("Trello login failed: {m}"),
+                Error::Auth(m) => format!("{} {m}", login_failed()),
                 Error::Other(m) => m,
             })
         });
         match &result {
-            Ok(_) => respond(&mut browser, "200 OK", "Logged in to Trello"),
+            Ok(_) => respond(
+                &mut browser,
+                "200 OK",
+                tr("Logged in to Trello", "Bei Trello angemeldet"),
+            ),
             Err(e) => respond(&mut browser, "400 Bad Request", e),
         }
         result
@@ -273,18 +311,30 @@ impl Login {
                         }
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-                    Err(e) => return Err(format!("Trello login failed: {e}")),
+                    Err(e) => return Err(format!("{} {e}", login_failed())),
                 }
             }
             thread::sleep(Duration::from_millis(100));
         }
-        Err("Trello login timed out. Try again.".into())
+        Err(tr(
+            "Trello login timed out. Try again.",
+            "Zeitüberschreitung bei der Trello-Anmeldung. Versuche es erneut.",
+        )
+        .into())
     }
 }
 
 fn random_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|e| format!("Cannot generate login secret: {e}"))?;
+    getrandom::fill(&mut bytes).map_err(|e| {
+        format!(
+            "{} {e}",
+            tr(
+                "Cannot generate login secret:",
+                "Anmeldegeheimnis kann nicht erzeugt werden:"
+            )
+        )
+    })?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
@@ -323,14 +373,27 @@ fn handle_callback(
     };
 
     let result = if param("state").as_deref() != Some(state) {
-        Err("Trello login failed: the browser returned an unexpected state. Try again.".into())
+        Err(format!(
+            "{} {}",
+            login_failed(),
+            tr(
+                "the browser returned an unexpected state. Try again.",
+                "Der Browser lieferte einen unerwarteten Status. Versuche es erneut.",
+            )
+        ))
     } else if let Some(code) = param("code").filter(|c| !c.is_empty()) {
         Ok(code)
     } else {
         let reason = param("error_description")
             .or_else(|| param("error"))
-            .unwrap_or_else(|| "no authorization code".into());
-        Err(format!("Trello login was not completed: {reason}"))
+            .unwrap_or_else(|| tr("no authorization code", "kein Autorisierungscode").into());
+        Err(format!(
+            "{} {reason}",
+            tr(
+                "Trello login was not completed:",
+                "Trello-Anmeldung wurde nicht abgeschlossen:"
+            )
+        ))
     };
 
     Some((stream, result))
@@ -352,4 +415,8 @@ fn respond(stream: &mut TcpStream, status: &str, message: &str) {
          Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
+}
+
+fn login_failed() -> &'static str {
+    tr("Trello login failed:", "Trello-Anmeldung fehlgeschlagen:")
 }

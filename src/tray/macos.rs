@@ -1,5 +1,6 @@
 //! NSStatusItem tray via the `tray-icon` crate.
 
+use crate::i18n::tr;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
@@ -27,11 +28,11 @@ impl Tray {
     /// Must be called on the main thread after the event loop has started.
     pub fn new(state: TrayState) -> Result<Self, String> {
         let menu = Menu::new();
-        let show = MenuItem::with_id("show", "Show tasks", true, None);
-        let refresh = MenuItem::with_id("refresh", "Refresh", true, None);
-        let login = MenuItem::with_id("login", "Log in…", true, None);
-        let logout = MenuItem::with_id("logout", "Log out", true, None);
-        let quit = MenuItem::with_id("quit", "Quit", true, None);
+        let show = MenuItem::with_id("show", tr("Show tasks", "Aufgaben anzeigen"), true, None);
+        let refresh = MenuItem::with_id("refresh", tr("Refresh", "Aktualisieren"), true, None);
+        let login = MenuItem::with_id("login", tr("Log in…", "Anmelden…"), true, None);
+        let logout = MenuItem::with_id("logout", tr("Log out", "Abmelden"), true, None);
+        let quit = MenuItem::with_id("quit", tr("Quit", "Beenden"), true, None);
         menu.append_items(&[&show, &refresh, &PredefinedMenuItem::separator(), &quit])
             .map_err(|e| e.to_string())?;
 

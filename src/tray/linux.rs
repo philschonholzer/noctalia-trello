@@ -1,5 +1,6 @@
 //! StatusNotifierItem tray over D-Bus (no GTK).
 
+use crate::i18n::tr;
 use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
 use ksni::{Category, Icon, MenuItem, ToolTip};
@@ -19,7 +20,7 @@ impl ksni::Tray for Sni {
     }
 
     fn title(&self) -> String {
-        "Trello Tasks".into()
+        tr("Trello Tasks", "Trello-Aufgaben").into()
     }
 
     fn category(&self) -> Category {
@@ -45,7 +46,7 @@ impl ksni::Tray for Sni {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "Trello Tasks".into(),
+            title: tr("Trello Tasks", "Trello-Aufgaben").into(),
             description: self.state.tooltip(),
             ..Default::default()
         }
@@ -59,7 +60,7 @@ impl ksni::Tray for Sni {
         let account: Option<MenuItem<Self>> = match self.account {
             Account::LoggedOut => Some(
                 StandardItem {
-                    label: "Log in…".into(),
+                    label: tr("Log in…", "Anmelden…").into(),
                     activate: Box::new(|_| dispatch(Action::Login)),
                     ..Default::default()
                 }
@@ -67,7 +68,7 @@ impl ksni::Tray for Sni {
             ),
             Account::LoggedIn => Some(
                 StandardItem {
-                    label: "Log out".into(),
+                    label: tr("Log out", "Abmelden").into(),
                     activate: Box::new(|_| dispatch(Action::Logout)),
                     ..Default::default()
                 }
@@ -77,13 +78,13 @@ impl ksni::Tray for Sni {
         };
         let mut items = vec![
             StandardItem {
-                label: "Show tasks".into(),
+                label: tr("Show tasks", "Aufgaben anzeigen").into(),
                 activate: Box::new(|_| dispatch(Action::Toggle)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: "Refresh".into(),
+                label: tr("Refresh", "Aktualisieren").into(),
                 activate: Box::new(|_| dispatch(Action::Refresh)),
                 ..Default::default()
             }
@@ -93,7 +94,7 @@ impl ksni::Tray for Sni {
         items.push(MenuItem::Separator);
         items.push(
             StandardItem {
-                label: "Quit".into(),
+                label: tr("Quit", "Beenden").into(),
                 activate: Box::new(|_| dispatch(Action::Quit)),
                 ..Default::default()
             }
@@ -116,7 +117,15 @@ impl Tray {
         }
         .assume_sni_available(true)
         .spawn()
-        .map_err(|e| format!("cannot register tray icon: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "{} {e}",
+                tr(
+                    "cannot register tray icon:",
+                    "Tray-Symbol kann nicht registriert werden:"
+                )
+            )
+        })?;
         Ok(Self { handle })
     }
 

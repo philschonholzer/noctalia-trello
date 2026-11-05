@@ -183,7 +183,7 @@ export component Popup inherits Window {
     callback open(url: string);
     callback login();
 
-    title: "Trello Tasks";
+    title: @tr("Trello Tasks");
     no-frame: true;
     always-on-top: true;
     width: 600px;
@@ -215,7 +215,7 @@ export component Popup inherits Window {
                     spacing: 12px;
 
                     Text {
-                        text: "Trello Tasks";
+                        text: @tr("Trello Tasks");
                         color: Palette.on-surface;
                         font-size: 18px;
                         font-weight: 700;
@@ -243,8 +243,8 @@ export component Popup inherits Window {
 
                     StateMessage {
                         icon: @image-url("icons/login-2.svg");
-                        title: "Log in to Trello";
-                        description: root.logging-in ? "Finish logging in in your browser. Click the button again if it didn't open." : root.error;
+                        title: @tr("Log in to Trello");
+                        description: root.logging-in ? @tr("Finish logging in in your browser. Click the button again if it didn't open.") : root.error;
                         padding-bottom: 20px;
                     }
 
@@ -252,7 +252,7 @@ export component Popup inherits Window {
                         alignment: center;
                         padding-bottom: 40px;
                         TextButton {
-                            text: root.logging-in ? "Open browser again" : "Log in with Trello";
+                            text: root.logging-in ? @tr("Open browser again") : @tr("Log in with Trello");
                             clicked => {
                                 root.login();
                             }
@@ -264,7 +264,7 @@ export component Popup inherits Window {
                     vertical-stretch: 1;
                     icon: @image-url("icons/alert-circle.svg");
                     icon-color: Palette.error;
-                    title: "Failed to load tasks";
+                    title: @tr("Failed to load tasks");
                     title-color: Palette.error;
                     description: root.error;
                 }
@@ -272,8 +272,8 @@ export component Popup inherits Window {
                 if !root.logged-out && root.error == "" && root.rows.length == 0: StateMessage {
                     vertical-stretch: 1;
                     icon: @image-url("icons/checklist.svg");
-                    title: root.loading ? "Loading tasks…" : "No tasks in progress";
-                    description: root.loading ? "" : "All caught up! No cards in your configured lists.";
+                    title: root.loading ? @tr("Loading tasks…") : @tr("No tasks in progress");
+                    description: root.loading ? "" : @tr("All caught up! No cards in your configured lists.");
                 }
 
                 if !root.logged-out && root.error == "" && root.rows.length > 0: ScrollView {

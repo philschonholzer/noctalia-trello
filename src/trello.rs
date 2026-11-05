@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::fmt;
 use std::time::Duration;
 
@@ -21,7 +22,12 @@ const IN_PROGRESS_LISTS: &[&str] = &[
     "WIP",
 ];
 
-pub const NO_LIST_INFO: &str = "No \"In Arbeit\" or \"In Progress\" list on this board";
+pub fn no_list_info() -> &'static str {
+    tr(
+        "No \"In Arbeit\" or \"In Progress\" list on this board",
+        "Keine Liste «In Arbeit» oder «In Progress» auf diesem Board",
+    )
+}
 
 #[derive(Debug, Clone)]
 pub struct Task {
@@ -110,7 +116,11 @@ impl Credentials {
         match auth::load() {
             Ok(Some(tokens)) => Ok(Credentials::OAuth(tokens)),
             Ok(None) => Err(Error::Auth(
-                "Log in to see the Trello cards assigned to you.".into(),
+                tr(
+                    "Log in to see the Trello cards assigned to you.",
+                    "Melde dich an, um deine zugewiesenen Trello-Karten zu sehen.",
+                )
+                .into(),
             )),
             Err(e) => Err(Error::Other(e)),
         }
@@ -184,21 +194,33 @@ impl Client {
         }
         let mut res = req.call().map_err(|e| match e {
             ureq::Error::StatusCode(401) => match self.credentials {
-                Credentials::ApiKey(_) => {
-                    Error::Other("Authentication failed. Check your API key and token.".into())
-                }
-                Credentials::OAuth(_) => {
-                    Error::Auth("Trello rejected your login. Log in again.".into())
-                }
+                Credentials::ApiKey(_) => Error::Other(
+                    tr(
+                        "Authentication failed. Check your API key and token.",
+                        "Authentifizierung fehlgeschlagen. Prüfe API-Key und Token.",
+                    )
+                    .into(),
+                ),
+                Credentials::OAuth(_) => Error::Auth(
+                    tr(
+                        "Trello rejected your login. Log in again.",
+                        "Trello hat deine Anmeldung abgelehnt. Melde dich erneut an.",
+                    )
+                    .into(),
+                ),
             },
-            ureq::Error::StatusCode(code) => {
-                Error::Other(format!("Trello returned HTTP {code} for {path}"))
-            }
-            e => Error::Other(format!("Network error: {e}")),
+            ureq::Error::StatusCode(code) => Error::Other(format!(
+                "{} HTTP {code} ({path})",
+                tr("Trello returned", "Trello antwortete mit")
+            )),
+            e => Error::Other(format!("{} {e}", tr("Network error:", "Netzwerkfehler:"))),
         })?;
-        res.body_mut()
-            .read_json()
-            .map_err(|e| Error::Other(format!("Unexpected response from {path}: {e}")))
+        res.body_mut().read_json().map_err(|e| {
+            Error::Other(format!(
+                "{} {path}: {e}",
+                tr("Unexpected response from", "Unerwartete Antwort von")
+            ))
+        })
     }
 
     fn refresh_tokens(&mut self) -> Result<(), Error> {

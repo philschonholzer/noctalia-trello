@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -71,10 +72,15 @@ pub fn path() -> PathBuf {
 
 pub fn load() -> Result<Config, String> {
     let path = path();
-    let raw = std::fs::read_to_string(&path)
-        .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
-    let raw: RawConfig =
-        toml::from_str(&raw).map_err(|e| format!("Invalid {}: {e}", path.display()))?;
+    let raw = std::fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "{} {}: {e}",
+            tr("Cannot read", "Datei kann nicht gelesen werden:"),
+            path.display()
+        )
+    })?;
+    let raw: RawConfig = toml::from_str(&raw)
+        .map_err(|e| format!("{} {}: {e}", tr("Invalid", "Ungültige Datei"), path.display()))?;
 
     let non_empty = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
     let api_key = non_empty(std::env::var("TRELLO_API_KEY").ok()).or(non_empty(raw.auth.api_key));
@@ -83,11 +89,13 @@ pub fn load() -> Result<Config, String> {
         (Some(key), Some(token)) => Some(ApiKey { key, token }),
         (None, None) => None,
         _ => {
-            return Err(
+            return Err(tr(
                 "Set both auth.api_key and auth.token (or TRELLO_API_KEY and \
-                        TRELLO_TOKEN), or remove them to log in with your browser."
-                    .into(),
-            );
+                        TRELLO_TOKEN), or remove them to log in with your browser.",
+                "Setze auth.api_key und auth.token (oder TRELLO_API_KEY und \
+                        TRELLO_TOKEN), oder entferne beide, um dich im Browser anzumelden.",
+            )
+            .into());
         }
     };
 

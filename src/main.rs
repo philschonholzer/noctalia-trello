@@ -2,6 +2,7 @@ mod app;
 mod auth;
 mod config;
 mod fetcher;
+mod i18n;
 mod icon;
 mod tray;
 mod trello;
@@ -105,7 +106,13 @@ fn once() -> ExitCode {
         trello::Credentials::load(&cfg)
             .and_then(|c| trello::Client::new(c).fetch_tasks(&cfg.hidden_boards))
             .map_err(|e| match e {
-                trello::Error::Auth(m) => format!("{m} Run `trello-tray --login`."),
+                trello::Error::Auth(m) => format!(
+                    "{m} {}",
+                    i18n::tr(
+                        "Run `trello-tray --login`.",
+                        "Führe `trello-tray --login` aus."
+                    )
+                ),
                 trello::Error::Other(m) => m,
             })
     });
@@ -119,11 +126,14 @@ fn once() -> ExitCode {
                             println!("  {}  {}", task.name, task.url);
                         }
                     }
-                    None => println!("  {}", trello::NO_LIST_INFO),
+                    None => println!("  {}", trello::no_list_info()),
                 }
             }
             if trello::BoardTasks::count(&groups) == 0 {
-                println!("No tasks in progress");
+                println!(
+                    "{}",
+                    i18n::tr("No tasks in progress", "Keine Aufgaben in Arbeit")
+                );
             }
             ExitCode::SUCCESS
         }
@@ -138,7 +148,11 @@ fn login() -> ExitCode {
     let result = auth::Login::start()
         .and_then(|login| {
             println!(
-                "Opening your browser to log in to Trello. If it doesn't open, visit:\n\n  {}\n",
+                "{}\n\n  {}\n",
+                i18n::tr(
+                    "Opening your browser to log in to Trello. If it doesn't open, visit:",
+                    "Der Browser wird für die Trello-Anmeldung geöffnet. Falls nicht, öffne:",
+                ),
                 login.url()
             );
             app::open_in_browser(login.url());
@@ -147,7 +161,7 @@ fn login() -> ExitCode {
         .and_then(|tokens| auth::save(&tokens));
     match result {
         Ok(()) => {
-            println!("Logged in.");
+            println!("{}", i18n::tr("Logged in.", "Angemeldet."));
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -160,7 +174,7 @@ fn login() -> ExitCode {
 fn logout() -> ExitCode {
     match auth::clear() {
         Ok(()) => {
-            println!("Logged out.");
+            println!("{}", i18n::tr("Logged out.", "Abgemeldet."));
             ExitCode::SUCCESS
         }
         Err(e) => {

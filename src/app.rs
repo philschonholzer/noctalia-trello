@@ -1,3 +1,4 @@
+use crate::i18n::tr;
 use std::cell::RefCell;
 use std::process;
 use std::rc::Rc;
@@ -253,7 +254,13 @@ impl App {
             });
         if let Err(e) = spawned {
             self.login_url = None;
-            self.error = Some(format!("Cannot start login: {e}"));
+            self.error = Some(format!(
+                "{} {e}",
+                tr(
+                    "Cannot start login:",
+                    "Anmeldung kann nicht gestartet werden:"
+                )
+            ));
             self.sync_status();
         }
     }
@@ -288,7 +295,7 @@ impl App {
                 })),
                 None => rows.push(Row {
                     kind: RowKind::Info,
-                    text: trello::NO_LIST_INFO.into(),
+                    text: trello::no_list_info().into(),
                     url: Default::default(),
                 }),
             }
@@ -305,7 +312,7 @@ impl App {
         ui.set_loading(self.loading);
         ui.set_updated(
             self.last_update
-                .map(|t| format!("Updated {}", time_ago(t)))
+                .map(|t| format!("{} {}", tr("Updated", "Aktualisiert"), time_ago(t)))
                 .unwrap_or_default()
                 .into(),
         );
@@ -314,12 +321,17 @@ impl App {
 
 fn time_ago(t: SystemTime) -> String {
     let secs = t.elapsed().map(|d| d.as_secs()).unwrap_or(0);
-    match secs {
-        0..10 => "just now".into(),
-        10..60 => format!("{secs}s ago"),
-        60..3600 => format!("{}m ago", secs / 60),
-        3600..86400 => format!("{}h ago", secs / 3600),
-        _ => format!("{}d ago", secs / 86400),
+    let (n, unit) = match secs {
+        0..10 => return tr("just now", "gerade eben").into(),
+        10..60 => (secs, "s"),
+        60..3600 => (secs / 60, "m"),
+        3600..86400 => (secs / 3600, "h"),
+        _ => (secs / 86400, "d"),
+    };
+    if crate::i18n::german() {
+        format!("vor {n}{unit}")
+    } else {
+        format!("{n}{unit} ago")
     }
 }
 

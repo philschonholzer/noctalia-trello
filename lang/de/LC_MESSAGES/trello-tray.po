@@ -1,0 +1,40 @@
+msgid ""
+msgstr ""
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "Popup"
+msgid "Trello Tasks"
+msgstr "Trello-Aufgaben"
+
+msgctxt "Popup"
+msgid "Log in to Trello"
+msgstr "Bei Trello anmelden"
+
+msgctxt "Popup"
+msgid "Finish logging in in your browser. Click the button again if it didn't open."
+msgstr "Schliesse die Anmeldung im Browser ab. Klicke erneut auf den Button, falls er sich nicht geöffnet hat."
+
+msgctxt "Popup"
+msgid "Open browser again"
+msgstr "Browser erneut öffnen"
+
+msgctxt "Popup"
+msgid "Log in with Trello"
+msgstr "Mit Trello anmelden"
+
+msgctxt "Popup"
+msgid "Failed to load tasks"
+msgstr "Aufgaben konnten nicht geladen werden"
+
+msgctxt "Popup"
+msgid "Loading tasks…"
+msgstr "Aufgaben werden geladen…"
+
+msgctxt "Popup"
+msgid "No tasks in progress"
+msgstr "Keine Aufgaben in Arbeit"
+
+msgctxt "Popup"
+msgid "All caught up! No cards in your configured lists."
+msgstr "Alles erledigt! Keine Karten in deinen konfigurierten Listen."

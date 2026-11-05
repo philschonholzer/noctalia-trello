@@ -1,5 +1,7 @@
 //! Renders the tray icon: a rounded badge showing the task count.
 
+use crate::i18n::tr;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayState {
     Loading,
@@ -10,10 +12,17 @@ pub enum TrayState {
 impl TrayState {
     pub fn tooltip(&self) -> String {
         match self {
-            TrayState::Loading => "Loading Trello tasks…".into(),
-            TrayState::Tasks(0) => "No tasks in progress".into(),
-            TrayState::Tasks(1) => "1 Trello task in progress".into(),
-            TrayState::Tasks(n) => format!("{n} Trello tasks in progress"),
+            TrayState::Loading => {
+                tr("Loading Trello tasks…", "Trello-Aufgaben werden geladen…").into()
+            }
+            TrayState::Tasks(0) => tr("No tasks in progress", "Keine Aufgaben in Arbeit").into(),
+            TrayState::Tasks(1) => {
+                tr("1 Trello task in progress", "1 Trello-Aufgabe in Arbeit").into()
+            }
+            TrayState::Tasks(n) => format!(
+                "{n} {}",
+                tr("Trello tasks in progress", "Trello-Aufgaben in Arbeit")
+            ),
             TrayState::Error(e) => e.clone(),
         }
     }
