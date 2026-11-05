@@ -1,28 +1,26 @@
 # trello-tray
 
-A small status bar app for Linux and macOS that shows the Trello cards assigned to you in the lists you choose.
+A small status bar app for Linux and macOS that shows the Trello cards assigned to you that are in progress, across all your boards.
 
 - **Tray icon** with the task count (purple: tasks, grey: none, red: error). Left-click toggles the popup. Right-click opens a menu with Show tasks, Refresh, Log in or Log out, and Quit.
-- **Popup** lists tasks grouped by board. Click a task to open it. The footer shows when the list was last updated and has a refresh button. Esc, the × button or clicking elsewhere closes it.
+- **Popup** lists tasks grouped by board. A board without an in-progress list shows a short note instead. Click a task to open it. The footer shows when the list was last updated and has a refresh button. Esc, the × button or clicking elsewhere closes it.
 - **Light:** about 6 MB of private memory while idle. While the popup is open, its window buffers add roughly 3 MB at 1× scaling or 11 MB at 2×. The popup window is destroyed when it closes, which frees those buffers.
-- **Two API calls per refresh:** all of your open cards in one request, plus a board and list lookup that is cached between refreshes.
+- **Two API calls per refresh:** all of your open cards, plus your boards and their lists, so new boards appear on the next refresh.
 
 Built with Rust and [Slint](https://slint.dev) using its software renderer, so there's no webview and no GPU context. The tray uses StatusNotifierItem over D-Bus on Linux (no GTK) and `NSStatusItem` on macOS.
 
 ## Configuration
 
-Copy `config.example.toml` to `~/.config/trello-tray/config.toml` (on macOS too). `trello-tray --config-path` prints the exact location, and `TRELLO_TRAY_CONFIG` overrides it.
+Copy `config.example.toml` to `~/.config/trello-tray/config.toml` (on macOS too). `trello-tray --config-path` prints the exact location, and `--config <file>` or `TRELLO_TRAY_CONFIG` overrides it (for example `trello-tray --config test.toml --once`).
 
 ```toml
 refresh_interval = 300          # seconds, 60–3600
 # open_command = "webapp-trello" # URL is appended; default: webapp-trello > xdg-open/open
 
-[[boards]]
-board = "Work Projects"
-list = "In Progress"
+hidden_boards = ["Archive", "Personal"]
 ```
 
-Names are case-sensitive. Leading emoji and symbols are ignored, so `list = "In Arbeit"` also matches "⚙️ In Arbeit"; an exact match is preferred. A list that can't be found is reported on stderr and skipped.
+Every open board you're a member of is shown, except the ones in `hidden_boards` (case-sensitive names). On each board, the app uses the first list called "In Arbeit", "In Umsetzung", "In Progress", "Doing", "Work in Progress" or "WIP". Case and leading emoji are ignored, so "⚙️ In Arbeit" counts. Boards with no such list show a note in the popup. Boards whose list has none of your cards are left out.
 
 The config is re-read on every refresh, so you don't need to restart after editing it.
 
@@ -97,10 +95,7 @@ programs.trello-tray = {
   settings = {
     refresh_interval = 300;
     open_command = "firefox --new-window";
-    boards = [
-      { board = "Work Projects"; list = "In Progress"; }
-      { board = "Personal"; list = "In Arbeit"; }
-    ];
+    hidden_boards = [ "Archive" "Personal" ];
   };
 };
 ```

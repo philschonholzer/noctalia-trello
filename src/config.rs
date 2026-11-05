@@ -1,16 +1,11 @@
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::Deserialize;
 
 const MIN_INTERVAL: u64 = 60;
 const MAX_INTERVAL: u64 = 3600;
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct BoardSpec {
-    pub board: String,
-    pub list: String,
-}
 
 #[derive(Debug, Default, Deserialize)]
 struct Auth {
@@ -27,7 +22,7 @@ struct RawConfig {
     #[serde(default)]
     auth: Auth,
     #[serde(default)]
-    boards: Vec<BoardSpec>,
+    hidden_boards: Vec<String>,
 }
 
 fn default_interval() -> u64 {
@@ -46,12 +41,23 @@ pub struct Config {
     pub refresh_interval: Duration,
     pub open_command: Option<String>,
     pub api_key: Option<ApiKey>,
-    pub boards: Vec<BoardSpec>,
+    /// Names of boards that are never shown, trimmed.
+    pub hidden_boards: Vec<String>,
 }
 
-/// `$TRELLO_TRAY_CONFIG`, else `$XDG_CONFIG_HOME/trello-tray/config.toml`,
+static OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Uses `path` instead of the default location (`--config`).
+pub fn set_path(path: PathBuf) {
+    let _ = OVERRIDE.set(path);
+}
+
+/// `--config`, else `$TRELLO_TRAY_CONFIG`, else `$XDG_CONFIG_HOME/trello-tray/config.toml`,
 /// else `~/.config/trello-tray/config.toml` (also on macOS).
 pub fn path() -> PathBuf {
+    if let Some(p) = OVERRIDE.get() {
+        return p.clone();
+    }
     if let Some(p) = std::env::var_os("TRELLO_TRAY_CONFIG") {
         return PathBuf::from(p);
     }
@@ -85,17 +91,12 @@ pub fn load() -> Result<Config, String> {
         }
     };
 
-    let boards: Vec<BoardSpec> = raw
-        .boards
-        .into_iter()
-        .filter(|b| !b.board.is_empty() && !b.list.is_empty())
+    let hidden_boards = raw
+        .hidden_boards
+        .iter()
+        .map(|b| b.trim().to_owned())
+        .filter(|b| !b.is_empty())
         .collect();
-    if boards.is_empty() {
-        return Err(format!(
-            "Add at least one [[boards]] entry to {}",
-            path.display()
-        ));
-    }
 
     Ok(Config {
         refresh_interval: Duration::from_secs(
@@ -103,6 +104,6 @@ pub fn load() -> Result<Config, String> {
         ),
         open_command: non_empty(raw.open_command),
         api_key,
-        boards,
+        hidden_boards,
     })
 }

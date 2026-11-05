@@ -13,16 +13,37 @@ slint::include_modules!();
 const HELP: &str = "\
 trello-tray: status bar app showing your in-progress Trello cards
 
-Usage: trello-tray [--login | --logout | --once | --config-path | --help | --version]
+Usage: trello-tray [--config <file>] [--login | --logout | --once | --config-path | --help | --version]
 
-  --login        Log in to Trello in your browser and store the login in the system keyring
-  --logout       Remove the stored login from the system keyring
-  --once         Fetch tasks once, print them and exit
-  --config-path  Print the config file location and exit
+  --config <file>  Load this config file instead of the default one
+  --login          Log in to Trello in your browser and store the login in the system keyring
+  --logout         Remove the stored login from the system keyring
+  --once           Fetch tasks once, print them and exit
+  --config-path    Print the config file location and exit
 ";
 
 fn main() -> ExitCode {
-    match std::env::args().nth(1).as_deref() {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(i) = args
+        .iter()
+        .position(|a| a == "--config" || a.starts_with("--config="))
+    {
+        let arg = args.remove(i);
+        let path = match arg.strip_prefix("--config=") {
+            Some(p) => p.to_owned(),
+            None if i < args.len() => args.remove(i),
+            None => {
+                eprint!("--config needs a file path\n\n{HELP}");
+                return ExitCode::FAILURE;
+            }
+        };
+        config::set_path(path.into());
+    }
+    if args.len() > 1 {
+        eprint!("too many arguments\n\n{HELP}");
+        return ExitCode::FAILURE;
+    }
+    match args.first().map(String::as_str) {
         None => run(),
         Some("--once") => once(),
         Some("--login") => login(),
@@ -82,23 +103,26 @@ fn run() -> ExitCode {
 fn once() -> ExitCode {
     let result = config::load().and_then(|cfg| {
         trello::Credentials::load(&cfg)
-            .and_then(|c| trello::Client::new(c).fetch_tasks(&cfg.boards))
+            .and_then(|c| trello::Client::new(c).fetch_tasks(&cfg.hidden_boards))
             .map_err(|e| match e {
                 trello::Error::Auth(m) => format!("{m} Run `trello-tray --login`."),
                 trello::Error::Other(m) => m,
             })
     });
     match result {
-        Ok(tasks) => {
-            let mut board = "";
-            for task in &tasks {
-                if task.board != board {
-                    board = &task.board;
-                    println!("{board}");
+        Ok(groups) => {
+            for group in &groups {
+                println!("{}", group.board);
+                match &group.tasks {
+                    Some(tasks) => {
+                        for task in tasks {
+                            println!("  {}  {}", task.name, task.url);
+                        }
+                    }
+                    None => println!("  {}", trello::NO_LIST_INFO),
                 }
-                println!("  {}  {}", task.name, task.url);
             }
-            if tasks.is_empty() {
+            if trello::BoardTasks::count(&groups) == 0 {
                 println!("No tasks in progress");
             }
             ExitCode::SUCCESS

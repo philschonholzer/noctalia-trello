@@ -17,12 +17,8 @@ refresh_interval = 300
 # api_key = "your-api-key"
 # token = "your-token"
 
-# Cards assigned to you in these lists are shown, in this order.
-# Names are case-sensitive; leading emoji are ignored ("In Arbeit" matches "⚙️ In Arbeit").
-[[boards]]
-board = "Work Projects"
-list = "In Progress"
-
-[[boards]]
-board = "Personal"
-list = "In Arbeit"
+# Cards assigned to you are shown from every open board you're a member of, taken
+# from the first list called "In Arbeit", "In Umsetzung", "In Progress", "Doing",
+# "Work in Progress" or "WIP" (case-insensitive, leading emoji ignored).
+# Boards listed here are never shown. Names are case-sensitive.
+hidden_boards = ["Archive", "Personal"]

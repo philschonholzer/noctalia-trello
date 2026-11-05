@@ -11,8 +11,8 @@ use crate::auth::{self, Account};
 use crate::fetcher::{self, Command, Event};
 use crate::icon::TrayState;
 use crate::tray::Tray;
-use crate::trello::Task;
-use crate::{Popup, Row};
+use crate::trello::{self, BoardTasks};
+use crate::{Popup, Row, RowKind};
 
 /// A tray click right after the popup closed through focus loss is the same
 /// click that caused the focus loss, so it shouldn't reopen the popup.
@@ -79,7 +79,7 @@ struct OpenPopup {
 }
 
 struct App {
-    tasks: Vec<Task>,
+    tasks: Vec<BoardTasks>,
     error: Option<String>,
     last_update: Option<SystemTime>,
     loading: bool,
@@ -162,7 +162,7 @@ impl App {
                 }
                 self.tray.set_state(match &self.error {
                     Some(e) => TrayState::Error(e.clone()),
-                    None => TrayState::Tasks(self.tasks.len()),
+                    None => TrayState::Tasks(BoardTasks::count(&self.tasks)),
                 });
                 self.sync_rows();
                 self.sync_status();
@@ -274,23 +274,24 @@ impl App {
     fn sync_rows(&self) {
         let Some(popup) = &self.popup else { return };
         let mut rows: Vec<Row> = Vec::new();
-        let mut boards: Vec<&str> = Vec::new();
-        for task in &self.tasks {
-            if !boards.contains(&task.board.as_str()) {
-                boards.push(&task.board);
-            }
-        }
-        for board in boards {
+        for group in &self.tasks {
             rows.push(Row {
-                header: true,
-                text: board.into(),
+                kind: RowKind::Header,
+                text: group.board.as_str().into(),
                 url: Default::default(),
             });
-            rows.extend(self.tasks.iter().filter(|t| t.board == board).map(|t| Row {
-                header: false,
-                text: t.name.as_str().into(),
-                url: t.url.as_str().into(),
-            }));
+            match &group.tasks {
+                Some(tasks) => rows.extend(tasks.iter().map(|t| Row {
+                    kind: RowKind::Task,
+                    text: t.name.as_str().into(),
+                    url: t.url.as_str().into(),
+                })),
+                None => rows.push(Row {
+                    kind: RowKind::Info,
+                    text: trello::NO_LIST_INFO.into(),
+                    url: Default::default(),
+                }),
+            }
         }
         popup.ui.set_rows(ModelRc::new(VecModel::from(rows)));
     }

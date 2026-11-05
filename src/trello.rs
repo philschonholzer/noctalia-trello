@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
 
@@ -6,16 +5,50 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::auth::{self, Account, Tokens};
-use crate::config::{ApiKey, BoardSpec, Config};
+use crate::config::{ApiKey, Config};
 
 const API: &str = "https://api.trello.com/1";
 const TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Lists whose cards count as "in progress", compared case-insensitively
+/// after stripping leading emoji. The first match on a board wins.
+const IN_PROGRESS_LISTS: &[&str] = &[
+    "In Arbeit",
+    "In Umsetzung",
+    "In Progress",
+    "Doing",
+    "Work in Progress",
+    "WIP",
+];
+
+pub const NO_LIST_INFO: &str = "No \"In Arbeit\" or \"In Progress\" list on this board";
+
 #[derive(Debug, Clone)]
 pub struct Task {
     pub name: String,
-    pub board: String,
     pub url: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct BoardTasks {
+    pub board: String,
+    /// `None` if the board has no in-progress list.
+    pub tasks: Option<Vec<Task>>,
+}
+
+impl BoardTasks {
+    pub fn count(groups: &[BoardTasks]) -> usize {
+        groups
+            .iter()
+            .filter_map(|g| g.tasks.as_ref())
+            .map(Vec::len)
+            .sum()
+    }
+}
+
+#[derive(Deserialize)]
+struct Member {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -23,6 +56,14 @@ struct Board {
     name: String,
     #[serde(default)]
     lists: Vec<List>,
+    #[serde(default)]
+    memberships: Vec<Membership>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Membership {
+    id_member: String,
 }
 
 #[derive(Deserialize)]
@@ -87,8 +128,8 @@ pub fn agent() -> ureq::Agent {
 pub struct Client {
     agent: ureq::Agent,
     credentials: Credentials,
-    /// (board name, list name) -> list id. Rebuilt when a configured list is missing.
-    lists: HashMap<(String, String), String>,
+    /// The logged-in member's id, looked up once.
+    member_id: Option<String>,
 }
 
 impl Client {
@@ -96,7 +137,7 @@ impl Client {
         Self {
             agent: agent(),
             credentials,
-            lists: HashMap::new(),
+            member_id: None,
         }
     }
 
@@ -173,65 +214,60 @@ impl Client {
         Ok(())
     }
 
-    /// One request resolves every board and list the user can see.
-    fn resolve_lists(&mut self, specs: &[BoardSpec]) -> Result<(), Error> {
+    fn member_id(&mut self) -> Result<String, Error> {
+        if let Some(id) = &self.member_id {
+            return Ok(id.clone());
+        }
+        let me: Member = self.get("/members/me", &[("fields", "id")])?;
+        self.member_id = Some(me.id.clone());
+        Ok(me.id)
+    }
+
+    /// Fetches the open cards assigned to the user, grouped by board in Trello's
+    /// board order. Only boards the user is a member of and that aren't hidden are
+    /// included; a board without an in-progress list is included with `tasks: None`,
+    /// a board whose in-progress list holds none of the user's cards is left out.
+    pub fn fetch_tasks(&mut self, hidden: &[String]) -> Result<Vec<BoardTasks>, Error> {
+        let me = self.member_id()?;
         let boards: Vec<Board> = self.get(
             "/members/me/boards",
             &[
                 ("filter", "open"),
-                ("fields", "name"),
+                ("fields", "name,memberships"),
                 ("lists", "open"),
                 ("list_fields", "name"),
             ],
         )?;
-        self.lists = specs
-            .iter()
-            .filter_map(|spec| {
-                let board = find_by_name(&boards, &spec.board, |b| &b.name)?;
-                let list = find_by_name(&board.lists, &spec.list, |l| &l.name)?;
-                Some(((spec.board.clone(), spec.list.clone()), list.id.clone()))
-            })
-            .collect();
-        Ok(())
-    }
-
-    /// Fetches the user's open cards and returns those in the configured lists,
-    /// ordered by configured board order, then by position in the list.
-    pub fn fetch_tasks(&mut self, specs: &[BoardSpec]) -> Result<Vec<Task>, Error> {
-        let key = |s: &BoardSpec| (s.board.clone(), s.list.clone());
-        if specs.iter().any(|s| !self.lists.contains_key(&key(s))) {
-            self.resolve_lists(specs)?;
-            for s in specs.iter().filter(|s| !self.lists.contains_key(&key(s))) {
-                eprintln!(
-                    "trello-tray: list '{}' not found on board '{}'",
-                    s.list, s.board
-                );
-            }
-        }
-
         let mut cards: Vec<Card> = self.get(
             "/members/me/cards",
             &[("filter", "open"), ("fields", "name,shortUrl,idList,pos")],
         )?;
         cards.sort_by(|a, b| a.pos.total_cmp(&b.pos));
 
-        let mut tasks = Vec::new();
-        for spec in specs {
-            let Some(list_id) = self.lists.get(&key(spec)) else {
-                continue;
-            };
-            tasks.extend(
-                cards
-                    .iter()
-                    .filter(|c| &c.id_list == list_id)
-                    .map(|c| Task {
-                        name: c.name.clone(),
-                        board: spec.board.clone(),
-                        url: c.short_url.clone(),
-                    }),
-            );
-        }
-        Ok(tasks)
+        Ok(boards
+            .into_iter()
+            .filter(|b| b.memberships.iter().any(|m| m.id_member == me))
+            .filter(|b| !hidden.iter().any(|h| h == b.name.trim()))
+            .filter_map(|board| {
+                let tasks = in_progress_list(&board.lists).map(|list| {
+                    cards
+                        .iter()
+                        .filter(|c| c.id_list == list.id)
+                        .map(|c| Task {
+                            name: c.name.clone(),
+                            url: c.short_url.clone(),
+                        })
+                        .collect::<Vec<_>>()
+                });
+                if tasks.as_ref().is_some_and(Vec::is_empty) {
+                    return None;
+                }
+                Some(BoardTasks {
+                    board: board.name.trim().to_owned(),
+                    tasks,
+                })
+            })
+            .collect())
     }
 }
 
@@ -241,17 +277,18 @@ fn normalize(name: &str) -> &str {
         .trim_end()
 }
 
-/// Exact name match first, then a match ignoring leading emoji and symbols.
-fn find_by_name<'a, T>(items: &'a [T], wanted: &str, name: impl Fn(&T) -> &str) -> Option<&'a T> {
-    items.iter().find(|i| name(i) == wanted).or_else(|| {
-        let wanted = normalize(wanted);
-        items.iter().find(|i| normalize(name(i)) == wanted)
+fn in_progress_list(lists: &[List]) -> Option<&List> {
+    lists.iter().find(|l| {
+        let name = normalize(&l.name);
+        IN_PROGRESS_LISTS
+            .iter()
+            .any(|w| name.eq_ignore_ascii_case(w))
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::normalize;
+    use super::{List, in_progress_list, normalize};
 
     #[test]
     fn normalize_strips_leading_emoji() {
@@ -259,5 +296,26 @@ mod tests {
         assert_eq!(normalize("🚀In Umsetzung "), "In Umsetzung");
         assert_eq!(normalize("In Arbeit"), "In Arbeit");
         assert_eq!(normalize("2026 Planung"), "2026 Planung");
+    }
+
+    #[test]
+    fn finds_in_progress_list() {
+        let lists = |names: &[&str]| -> Vec<List> {
+            names
+                .iter()
+                .map(|n| List {
+                    id: n.to_string(),
+                    name: n.to_string(),
+                })
+                .collect()
+        };
+        let found = |names: &[&str]| in_progress_list(&lists(names)).map(|l| l.name.clone());
+        assert_eq!(
+            found(&["Bereit", "⚙️ In Arbeit"]).as_deref(),
+            Some("⚙️ In Arbeit")
+        );
+        assert_eq!(found(&["In Umsetzung"]).as_deref(), Some("In Umsetzung"));
+        assert_eq!(found(&["in progress"]).as_deref(), Some("in progress"));
+        assert_eq!(found(&["In Arbeit (max. 5)", "Potential"]), None);
     }
 }

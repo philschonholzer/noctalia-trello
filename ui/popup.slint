@@ -12,8 +12,10 @@ export global Palette {
     out property <color> hover: #ffffff14;
 }
 
+export enum RowKind { header, task, info }
+
 export struct Row {
-    header: bool,
+    kind: RowKind,
     text: string,
     url: string,
 }
@@ -285,7 +287,7 @@ export component Popup inherits Window {
                         alignment: start;
 
                         for row[index] in root.rows: VerticalLayout {
-                            if row.header: VerticalLayout {
+                            if row.kind == RowKind.header: VerticalLayout {
                                 padding-top: index == 0 ? 8px : 16px;
                                 padding-bottom: 4px;
                                 Text {
@@ -296,10 +298,34 @@ export component Popup inherits Window {
                                 }
                             }
 
-                            if !row.header: TaskRow {
+                            if row.kind == RowKind.task: TaskRow {
                                 name: row.text;
                                 open => {
                                     root.open(row.url);
+                                }
+                            }
+
+                            if row.kind == RowKind.info: HorizontalLayout {
+                                spacing: 10px;
+                                padding-left: 4px;
+                                padding-top: 4px;
+                                padding-bottom: 4px;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Glyph {
+                                        source: @image-url("icons/info-circle.svg");
+                                    }
+                                }
+
+                                Text {
+                                    text: row.text;
+                                    color: Palette.on-surface-variant;
+                                    font-size: 13px;
+                                    font-italic: true;
+                                    wrap: word-wrap;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
                                 }
                             }
                         }

@@ -43,32 +43,15 @@ in
             '';
           };
 
-          boards = lib.mkOption {
-            type = lib.types.listOf (
-              lib.types.submodule {
-                options = {
-                  board = lib.mkOption {
-                    type = lib.types.str;
-                    description = "Board name (case-sensitive).";
-                  };
-                  list = lib.mkOption {
-                    type = lib.types.str;
-                    description = ''
-                      List name (case-sensitive). Leading emoji are ignored, so
-                      "In Arbeit" matches "⚙️ In Arbeit".
-                    '';
-                  };
-                };
-              }
-            );
+          hidden_boards = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
             default = [ ];
-            example = [
-              {
-                board = "Work Projects";
-                list = "In Progress";
-              }
-            ];
-            description = "Cards assigned to you in these lists are shown, in this order.";
+            example = [ "Archive" ];
+            description = ''
+              Boards that are never shown (case-sensitive names). Every other open
+              board you're a member of is shown, using its "In Arbeit",
+              "In Umsetzung", "In Progress", "Doing", "Work in Progress" or "WIP" list.
+            '';
           };
         };
       };
@@ -76,9 +59,7 @@ in
       example = lib.literalExpression ''
         {
           refresh_interval = 600;
-          boards = [
-            { board = "Work Projects"; list = "In Progress"; }
-          ];
+          hidden_boards = [ "Archive" ];
         }
       '';
       description = ''
@@ -112,13 +93,6 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = settings.boards != [ ];
-        message = "programs.trello-tray.settings.boards needs at least one entry.";
-      }
-    ];
-
     home.packages = [ cfg.package ];
 
     xdg.configFile."trello-tray/config.toml".source = tomlFormat.generate "trello-tray-config.toml" settings;
