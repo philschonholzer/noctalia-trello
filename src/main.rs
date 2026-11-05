@@ -104,7 +104,8 @@ fn run() -> ExitCode {
 fn once() -> ExitCode {
     let result = config::load().and_then(|cfg| {
         trello::Credentials::load(&cfg)
-            .and_then(|c| trello::Client::new(c).fetch_tasks(&cfg.hidden_boards))
+            .and_then(|c| trello::Client::new(c).fetch_tasks(&cfg, &config::load_ui_state()))
+            .map(|f| f.tasks)
             .map_err(|e| match e {
                 trello::Error::Auth(m) => format!(
                     "{m} {}",

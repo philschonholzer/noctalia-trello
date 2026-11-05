@@ -22,3 +22,8 @@ refresh_interval = 300
 # "Work in Progress" or "WIP" (case-insensitive, leading emoji ignored).
 # Boards listed here are never shown. Names are case-sensitive.
 hidden_boards = ["Archive", "Personal"]
+
+# Default list per board, instead of the automatic match. Lists chosen in the
+# tray menu under "Board lists" take precedence over these.
+# [board_lists]
+# "Offerten" = "Potential"

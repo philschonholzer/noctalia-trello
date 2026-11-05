@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::auth::{self, Account, Tokens};
-use crate::config::{ApiKey, Config};
+use crate::config::{ApiKey, Config, UiState};
 
 const API: &str = "https://api.trello.com/1";
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -24,8 +24,8 @@ const IN_PROGRESS_LISTS: &[&str] = &[
 
 pub fn no_list_info() -> &'static str {
     tr(
-        "No \"In Arbeit\" or \"In Progress\" list on this board",
-        "Keine Liste «In Arbeit» oder «In Progress» auf diesem Board",
+        "No \"In Arbeit\" list found. Choose one in the tray menu under \"Board lists\".",
+        "Keine Liste «In Arbeit» gefunden. Wähle eine im Tray-Menü unter «Board-Listen».",
     )
 }
 
@@ -40,6 +40,28 @@ pub struct BoardTasks {
     pub board: String,
     /// `None` if the board has no in-progress list.
     pub tasks: Option<Vec<Task>>,
+}
+
+/// A shown board and its lists, for choosing the list in the tray menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardInfo {
+    pub name: String,
+    pub lists: Vec<String>,
+    /// List chosen in the tray menu, if it still exists.
+    pub chosen: Option<String>,
+    /// List from the config or the automatic match.
+    pub default: Option<String>,
+}
+
+impl BoardInfo {
+    pub fn current(&self) -> Option<&str> {
+        self.chosen.as_deref().or(self.default.as_deref())
+    }
+}
+
+pub struct Fetched {
+    pub tasks: Vec<BoardTasks>,
+    pub boards: Vec<BoardInfo>,
 }
 
 impl BoardTasks {
@@ -247,9 +269,12 @@ impl Client {
 
     /// Fetches the open cards assigned to the user, grouped by board in Trello's
     /// board order. Only boards the user is a member of and that aren't hidden are
-    /// included; a board without an in-progress list is included with `tasks: None`,
-    /// a board whose in-progress list holds none of the user's cards is left out.
-    pub fn fetch_tasks(&mut self, hidden: &[String]) -> Result<Vec<BoardTasks>, Error> {
+    /// included; a board without a list to use is included with `tasks: None`,
+    /// a board whose list holds none of the user's cards is left out.
+    ///
+    /// The list of a board is the one chosen in the tray menu (`ui`), else the one
+    /// in the config, else the first in-progress list.
+    pub fn fetch_tasks(&mut self, cfg: &Config, ui: &UiState) -> Result<Fetched, Error> {
         let me = self.member_id()?;
         let boards: Vec<Board> = self.get(
             "/members/me/boards",
@@ -266,30 +291,49 @@ impl Client {
         )?;
         cards.sort_by(|a, b| a.pos.total_cmp(&b.pos));
 
-        Ok(boards
-            .into_iter()
+        let mut fetched = Fetched {
+            tasks: Vec::new(),
+            boards: Vec::new(),
+        };
+        for board in boards
+            .iter()
             .filter(|b| b.memberships.iter().any(|m| m.id_member == me))
-            .filter(|b| !hidden.iter().any(|h| h == b.name.trim()))
-            .filter_map(|board| {
-                let tasks = in_progress_list(&board.lists).map(|list| {
-                    cards
-                        .iter()
-                        .filter(|c| c.id_list == list.id)
-                        .map(|c| Task {
-                            name: c.name.clone(),
-                            url: c.short_url.clone(),
-                        })
-                        .collect::<Vec<_>>()
-                });
-                if tasks.as_ref().is_some_and(Vec::is_empty) {
-                    return None;
-                }
-                Some(BoardTasks {
-                    board: board.name.trim().to_owned(),
-                    tasks,
-                })
-            })
-            .collect())
+            .filter(|b| !cfg.hidden_boards.iter().any(|h| h == b.name.trim()))
+        {
+            let name = board.name.trim();
+            let named = |map: &crate::config::BoardLists| {
+                map.get(name)
+                    .and_then(|wanted| list_by_name(&board.lists, wanted))
+            };
+            let chosen = named(&ui.board_lists);
+            let default = named(&cfg.board_lists).or_else(|| in_progress_list(&board.lists));
+            let list = chosen.or(default);
+            fetched.boards.push(BoardInfo {
+                name: name.to_owned(),
+                lists: board.lists.iter().map(|l| l.name.clone()).collect(),
+                chosen: chosen.map(|l| l.name.clone()),
+                default: default.map(|l| l.name.clone()),
+            });
+
+            let tasks = list.map(|list| {
+                cards
+                    .iter()
+                    .filter(|c| c.id_list == list.id)
+                    .map(|c| Task {
+                        name: c.name.clone(),
+                        url: c.short_url.clone(),
+                    })
+                    .collect::<Vec<_>>()
+            });
+            if tasks.as_ref().is_some_and(Vec::is_empty) {
+                continue;
+            }
+            fetched.tasks.push(BoardTasks {
+                board: name.to_owned(),
+                tasks,
+            });
+        }
+        Ok(fetched)
     }
 }
 
@@ -297,6 +341,16 @@ impl Client {
 fn normalize(name: &str) -> &str {
     name.trim_start_matches(|c: char| !c.is_alphanumeric())
         .trim_end()
+}
+
+/// Exact match first, then one ignoring case and leading emoji.
+fn list_by_name<'a>(lists: &'a [List], wanted: &str) -> Option<&'a List> {
+    lists.iter().find(|l| l.name.trim() == wanted).or_else(|| {
+        let wanted = normalize(wanted);
+        lists
+            .iter()
+            .find(|l| normalize(&l.name).eq_ignore_ascii_case(wanted))
+    })
 }
 
 fn in_progress_list(lists: &[List]) -> Option<&List> {

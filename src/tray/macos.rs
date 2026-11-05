@@ -1,12 +1,14 @@
 //! NSStatusItem tray via the `tray-icon` crate.
 
 use crate::i18n::tr;
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::app::{Action, dispatch};
 use crate::auth::Account;
 use crate::icon::{self, TrayState};
+use crate::tray::{board_label, default_label};
+use crate::trello::BoardInfo;
 
 const ICON_SIZE: u32 = 44;
 
@@ -17,11 +19,16 @@ fn make_icon(state: &TrayState) -> Option<Icon> {
 /// Position of the login/logout item, after "Show tasks" and "Refresh".
 const ACCOUNT_ITEM_POS: usize = 2;
 
+/// Menu ids of list choices: `list<SEP>board<SEP>list`, with an empty list for the default.
+const LIST_ID: &str = "list";
+const SEP: char = '\u{1f}';
+
 pub struct Tray {
     icon: TrayIcon,
     menu: Menu,
     login: MenuItem,
     logout: MenuItem,
+    boards: Option<Submenu>,
 }
 
 impl Tray {
@@ -42,7 +49,17 @@ impl Tray {
             "login" => dispatch(Action::Login),
             "logout" => dispatch(Action::Logout),
             "quit" => dispatch(Action::Quit),
-            _ => {}
+            id => {
+                let mut parts = id.split(SEP);
+                if let (Some(LIST_ID), Some(board), Some(list)) =
+                    (parts.next(), parts.next(), parts.next())
+                {
+                    dispatch(Action::SetBoardList {
+                        board: board.to_owned(),
+                        list: (!list.is_empty()).then(|| list.to_owned()),
+                    });
+                }
+            }
         }));
         TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {
             if let TrayIconEvent::Click {
@@ -69,6 +86,7 @@ impl Tray {
             menu,
             login,
             logout,
+            boards: None,
         })
     }
 
@@ -88,6 +106,42 @@ impl Tray {
             Account::ApiKey | Account::Unknown => return,
         };
         let _ = self.menu.insert(item, ACCOUNT_ITEM_POS);
+    }
+
+    /// Rebuilds the "Board lists" submenu, placed right before the separator above "Quit".
+    pub fn set_boards(&mut self, boards: &[BoardInfo]) {
+        if let Some(old) = self.boards.take() {
+            let _ = self.menu.remove(&old);
+        }
+        if boards.is_empty() {
+            return;
+        }
+        let submenu = Submenu::new(tr("Board lists", "Board-Listen"), true);
+        for board in boards {
+            let item = Submenu::new(board_label(board), true);
+            let id = |list: &str| format!("{LIST_ID}{SEP}{}{SEP}{list}", board.name);
+            let _ = item.append(&CheckMenuItem::with_id(
+                id(""),
+                default_label(board.default.as_deref()),
+                true,
+                board.chosen.is_none(),
+                None,
+            ));
+            let _ = item.append(&PredefinedMenuItem::separator());
+            for list in &board.lists {
+                let _ = item.append(&CheckMenuItem::with_id(
+                    id(list),
+                    list,
+                    true,
+                    board.chosen.as_deref() == Some(list.as_str()),
+                    None,
+                ));
+            }
+            let _ = submenu.append(&item);
+        }
+        let pos = self.menu.items().len().saturating_sub(2);
+        let _ = self.menu.insert(&submenu, pos);
+        self.boards = Some(submenu);
     }
 
     /// Physical position (x, y, width, height) of the icon in the menu bar.

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crate::auth::{self, Account};
 use crate::config;
-use crate::trello::{BoardTasks, Client, Credentials, Error};
+use crate::trello::{Client, Credentials, Error, Fetched};
 
 /// Retry interval while the config is missing or invalid.
 const CONFIG_RETRY: Duration = Duration::from_secs(30);
@@ -19,7 +19,7 @@ pub enum Command {
 pub enum Event {
     Started,
     Finished {
-        result: Result<Vec<BoardTasks>, String>,
+        result: Result<Fetched, String>,
         open_command: Option<String>,
         account: Account,
     },
@@ -44,7 +44,7 @@ pub fn spawn(emit: impl Fn(Event) + Send + 'static) -> Sender<Command> {
                             Some(c) => Ok(c),
                             slot => Credentials::load(&cfg).map(|c| slot.insert(Client::new(c))),
                         }
-                        .and_then(|c| c.fetch_tasks(&cfg.hidden_boards));
+                        .and_then(|c| c.fetch_tasks(&cfg, &config::load_ui_state()));
                         match fetched {
                             Ok(tasks) => {
                                 let account =

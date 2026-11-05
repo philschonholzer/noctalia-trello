@@ -2,8 +2,8 @@
 
 A small status bar app for Linux and macOS that shows the Trello cards assigned to you that are in progress, across all your boards.
 
-- **Tray icon** with the task count (purple: tasks, grey: none, red: error). Left-click toggles the popup. Right-click opens a menu with Show tasks, Refresh, Log in or Log out, and Quit.
-- **Popup** lists tasks grouped by board. A board without an in-progress list shows a short note instead. Click a task to open it. The footer shows when the list was last updated and has a refresh button. Esc, the × button or clicking elsewhere closes it.
+- **Tray icon** with the task count (purple: tasks, grey: none, red: error). Left-click toggles the popup. Right-click opens a menu with Show tasks, Refresh, Log in or Log out, Board lists, and Quit.
+- **Popup** lists tasks grouped by board. A board without a list to use shows a short note instead. Click a task to open it. The footer shows when the list was last updated and has a refresh button. Esc, the × button or clicking elsewhere closes it.
 - **Light:** about 6 MB of private memory while idle. While the popup is open, its window buffers add roughly 3 MB at 1× scaling or 11 MB at 2×. The popup window is destroyed when it closes, which frees those buffers.
 - **Two API calls per refresh:** all of your open cards, plus your boards and their lists, so new boards appear on the next refresh.
 
@@ -18,9 +18,16 @@ refresh_interval = 300          # seconds, 60–3600
 # open_command = "webapp-trello" # URL is appended; default: webapp-trello > xdg-open/open
 
 hidden_boards = ["Archive", "Personal"]
+
+[board_lists]                   # optional default list per board
+"Offerten" = "Potential"
 ```
 
-Every open board you're a member of is shown, except the ones in `hidden_boards` (case-sensitive names). On each board, the app uses the first list called "In Arbeit", "In Umsetzung", "In Progress", "Doing", "Work in Progress" or "WIP". Case and leading emoji are ignored, so "⚙️ In Arbeit" counts. Boards with no such list show a note in the popup. Boards whose list has none of your cards are left out.
+Every open board you're a member of is shown, except the ones in `hidden_boards` (case-sensitive names). On each board, the app uses the first list called "In Arbeit", "In Umsetzung", "In Progress", "Doing", "Work in Progress" or "WIP". Case and leading emoji are ignored, so "⚙️ In Arbeit" counts. `[board_lists]` sets a different default list for a board. Boards with no list to use show a note in the popup. Boards whose list has none of your cards are left out.
+
+### Choosing lists in the tray menu
+
+**Board lists** in the tray menu shows every board that isn't hidden, with a ⚠ when no list is in use. Each board has a submenu with its lists. **Default (…)** uses the config value or the automatic match. Choosing an item refreshes right away. These choices are kept outside your config, in `~/.local/state/trello-tray/ui.toml` (`~/Library/Application Support/trello-tray/ui.toml` on macOS), and take precedence over `[board_lists]`. A list that no longer exists falls back to the default.
 
 The config is re-read on every refresh, so you don't need to restart after editing it.
 

@@ -1,4 +1,4 @@
 # Backlog
 
-- Per-board list override for boards without an in-progress list (e.g. Offerten → "Potential").
+- Export the UI state (`ui.toml`) as config, merged with the current config, for the dotfiles.
 - Configurable board order (Trello order or alphabetical, or custom).

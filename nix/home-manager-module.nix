@@ -53,6 +53,19 @@ in
               "In Umsetzung", "In Progress", "Doing", "Work in Progress" or "WIP" list.
             '';
           };
+
+          board_lists = lib.mkOption {
+            type = lib.types.attrsOf lib.types.str;
+            default = { };
+            example = {
+              Offerten = "Potential";
+            };
+            description = ''
+              Default list per board (board name -> list name), used instead of the
+              automatic match. Lists chosen in the tray menu under "Board lists" take
+              precedence; they are stored in `~/.local/state/trello-tray/ui.toml`.
+            '';
+          };
         };
       };
       default = { };

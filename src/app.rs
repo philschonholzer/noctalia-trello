@@ -9,10 +9,11 @@ use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEve
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::auth::{self, Account};
+use crate::config;
 use crate::fetcher::{self, Command, Event};
 use crate::icon::TrayState;
 use crate::tray::Tray;
-use crate::trello::{self, BoardTasks};
+use crate::trello::{self, BoardInfo, BoardTasks};
 use crate::{Popup, Row, RowKind};
 
 /// A tray click right after the popup closed through focus loss is the same
@@ -29,6 +30,11 @@ pub enum Action {
     LoginFinished(Result<(), String>),
     Logout,
     Tick,
+    /// Uses `list` for `board`, or the default list if `None`.
+    SetBoardList {
+        board: String,
+        list: Option<String>,
+    },
     Quit,
     Fetch(Event),
 }
@@ -61,6 +67,7 @@ pub fn start() {
     let refresh = fetcher::spawn(|event| dispatch(Action::Fetch(event)));
     APP.set(Some(App {
         tasks: Vec::new(),
+        boards: Vec::new(),
         error: None,
         last_update: None,
         loading: true,
@@ -81,6 +88,8 @@ struct OpenPopup {
 
 struct App {
     tasks: Vec<BoardTasks>,
+    /// Shown in the tray menu; kept when a refresh fails.
+    boards: Vec<BoardInfo>,
     error: Option<String>,
     last_update: Option<SystemTime>,
     loading: bool,
@@ -131,6 +140,19 @@ impl App {
                 let _ = self.refresh.send(Command::Logout);
             }
             Action::Tick => self.sync_status(),
+            Action::SetBoardList { board, list } => {
+                let mut state = config::load_ui_state();
+                match list {
+                    Some(list) => state.board_lists.insert(board, list),
+                    None => state.board_lists.remove(&board),
+                };
+                if let Err(e) = config::save_ui_state(&state) {
+                    eprintln!("trello-tray: {e}");
+                    self.error = Some(e);
+                    self.sync_status();
+                }
+                let _ = self.refresh.send(Command::Refresh);
+            }
             Action::Quit => {
                 self.hide();
                 let _ = slint::quit_event_loop();
@@ -151,8 +173,12 @@ impl App {
                     self.tray.set_account(account);
                 }
                 match result {
-                    Ok(tasks) => {
-                        self.tasks = tasks;
+                    Ok(fetched) => {
+                        self.tasks = fetched.tasks;
+                        if fetched.boards != self.boards {
+                            self.tray.set_boards(&fetched.boards);
+                            self.boards = fetched.boards;
+                        }
                         self.error = None;
                         self.last_update = Some(SystemTime::now());
                     }

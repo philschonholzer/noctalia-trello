@@ -1,9 +1,10 @@
 use crate::i18n::tr;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const MIN_INTERVAL: u64 = 60;
 const MAX_INTERVAL: u64 = 3600;
@@ -24,7 +25,12 @@ struct RawConfig {
     auth: Auth,
     #[serde(default)]
     hidden_boards: Vec<String>,
+    #[serde(default)]
+    board_lists: BoardLists,
 }
+
+/// Board name -> list name.
+pub type BoardLists = BTreeMap<String, String>;
 
 fn default_interval() -> u64 {
     300
@@ -44,6 +50,8 @@ pub struct Config {
     pub api_key: Option<ApiKey>,
     /// Names of boards that are never shown, trimmed.
     pub hidden_boards: Vec<String>,
+    /// Default list per board, used instead of the automatic match.
+    pub board_lists: BoardLists,
 }
 
 static OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
@@ -79,8 +87,13 @@ pub fn load() -> Result<Config, String> {
             path.display()
         )
     })?;
-    let raw: RawConfig = toml::from_str(&raw)
-        .map_err(|e| format!("{} {}: {e}", tr("Invalid", "Ungültige Datei"), path.display()))?;
+    let raw: RawConfig = toml::from_str(&raw).map_err(|e| {
+        format!(
+            "{} {}: {e}",
+            tr("Invalid", "Ungültige Datei"),
+            path.display()
+        )
+    })?;
 
     let non_empty = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
     let api_key = non_empty(std::env::var("TRELLO_API_KEY").ok()).or(non_empty(raw.auth.api_key));
@@ -113,5 +126,65 @@ pub fn load() -> Result<Config, String> {
         open_command: non_empty(raw.open_command),
         api_key,
         hidden_boards,
+        board_lists: trimmed(raw.board_lists),
     })
+}
+
+fn trimmed(lists: BoardLists) -> BoardLists {
+    lists
+        .into_iter()
+        .map(|(b, l)| (b.trim().to_owned(), l.trim().to_owned()))
+        .filter(|(b, l)| !b.is_empty() && !l.is_empty())
+        .collect()
+}
+
+/// Choices made in the tray menu. Same keys as the config, so it can later be
+/// exported into it; kept outside the dotfiles because the app writes it.
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
+pub struct UiState {
+    #[serde(default)]
+    pub board_lists: BoardLists,
+}
+
+/// `$XDG_STATE_HOME/trello-tray/ui.toml` (`~/.local/state/...`) on Linux,
+/// `~/Library/Application Support/trello-tray/ui.toml` on macOS.
+pub fn ui_state_path() -> PathBuf {
+    dirs::state_dir()
+        .or_else(dirs::data_dir)
+        .unwrap_or_default()
+        .join("trello-tray")
+        .join("ui.toml")
+}
+
+/// Missing or unreadable state counts as empty.
+pub fn load_ui_state() -> UiState {
+    let path = ui_state_path();
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return UiState::default();
+    };
+    match toml::from_str::<UiState>(&raw) {
+        Ok(state) => UiState {
+            board_lists: trimmed(state.board_lists),
+        },
+        Err(e) => {
+            eprintln!("trello-tray: ignoring {}: {e}", path.display());
+            UiState::default()
+        }
+    }
+}
+
+pub fn save_ui_state(state: &UiState) -> Result<(), String> {
+    let path = ui_state_path();
+    let err = |e: &dyn std::fmt::Display| {
+        format!(
+            "{} {}: {e}",
+            tr("Cannot write", "Datei kann nicht geschrieben werden:"),
+            path.display()
+        )
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| err(&e))?;
+    }
+    let raw = toml::to_string(state).map_err(|e| err(&e))?;
+    std::fs::write(&path, raw).map_err(|e| err(&e))
 }

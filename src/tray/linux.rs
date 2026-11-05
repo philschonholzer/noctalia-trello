@@ -2,16 +2,59 @@
 
 use crate::i18n::tr;
 use ksni::blocking::{Handle, TrayMethods};
-use ksni::menu::StandardItem;
+use ksni::menu::{RadioGroup, RadioItem, StandardItem, SubMenu};
 use ksni::{Category, Icon, MenuItem, ToolTip};
 
 use crate::app::{Action, dispatch};
 use crate::auth::Account;
 use crate::icon::{self, TrayState};
+use crate::tray::{board_label, default_label};
+use crate::trello::BoardInfo;
 
 struct Sni {
     state: TrayState,
     account: Account,
+    boards: Vec<BoardInfo>,
+}
+
+/// Menu labels treat `_` as an access key marker.
+fn label(text: &str) -> String {
+    text.replace('_', "__")
+}
+
+fn board_menu(board: &BoardInfo) -> MenuItem<Sni> {
+    let selected = board
+        .chosen
+        .as_ref()
+        .and_then(|c| board.lists.iter().position(|l| l == c))
+        .map_or(0, |i| i + 1);
+    let options = std::iter::once(default_label(board.default.as_deref()))
+        .chain(board.lists.iter().cloned())
+        .map(|l| RadioItem {
+            label: label(&l),
+            ..Default::default()
+        })
+        .collect();
+    let name = board.name.clone();
+    let lists = board.lists.clone();
+    SubMenu {
+        label: label(&board_label(board)),
+        submenu: vec![
+            RadioGroup {
+                selected,
+                select: Box::new(move |_, index| {
+                    dispatch(Action::SetBoardList {
+                        board: name.clone(),
+                        list: index.checked_sub(1).map(|i| lists[i].clone()),
+                    })
+                }),
+                options,
+            }
+            .into(),
+        ],
+        ..Default::default()
+    }
+    .into()
 }
 
 impl ksni::Tray for Sni {
@@ -91,6 +134,16 @@ impl ksni::Tray for Sni {
             .into(),
         ];
         items.extend(account);
+        if !self.boards.is_empty() {
+            items.push(
+                SubMenu {
+                    label: tr("Board lists", "Board-Listen").into(),
+                    submenu: self.boards.iter().map(board_menu).collect(),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
         items.push(MenuItem::Separator);
         items.push(
             StandardItem {
@@ -114,6 +167,7 @@ impl Tray {
         let handle = Sni {
             state,
             account: Account::Unknown,
+            boards: Vec::new(),
         }
         .assume_sni_available(true)
         .spawn()
@@ -136,6 +190,12 @@ impl Tray {
     /// Shows "Log in…" or "Log out" in the menu.
     pub fn set_account(&self, account: Account) {
         self.handle.update(|t| t.account = account);
+    }
+
+    /// Fills the "Board lists" submenu.
+    pub fn set_boards(&self, boards: &[BoardInfo]) {
+        let boards = boards.to_vec();
+        self.handle.update(|t| t.boards = boards);
     }
 
     /// Physical position (x, y, width, height) of the icon, if the platform reports it.
